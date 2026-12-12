@@ -21,6 +21,7 @@ import {
   formatMoney,
   getComboAvailable,
   getProductAvailable,
+  getProductRealCost,
   PaymentMethod,
   PaymentMode,
   Product,
@@ -44,6 +45,7 @@ export default function StockPage() {
   const [pName, setPName] = useState('');
   const [pSku, setPSku] = useState('');
   const [pCost, setPCost] = useState('0');
+  const [pFreight, setPFreight] = useState('0');
   const [pPresencial, setPPresencial] = useState('');
   const [pOnline, setPOnline] = useState('');
   const [pStock, setPStock] = useState('0');
@@ -133,6 +135,7 @@ export default function StockPage() {
     setPName('');
     setPSku('');
     setPCost('0');
+    setPFreight('0');
     setPPresencial('');
     setPOnline('');
     setPStock('0');
@@ -145,6 +148,7 @@ export default function StockPage() {
     setPName(p.name);
     setPSku(p.sku ?? '');
     setPCost(String(p.cost_price));
+    setPFreight(String(p.freight_cost ?? 0));
     setPPresencial(String(p.presencial_price));
     setPOnline(String(p.online_price));
     setPStock(String(p.stock_physical));
@@ -161,6 +165,7 @@ export default function StockPage() {
       name: pName.trim(),
       sku: pSku.trim() || null,
       cost_price: Number(pCost) || 0,
+      freight_cost: Number(pFreight) || 0,
       presencial_price: Number(pPresencial) || 0,
       online_price: Number(pOnline) || 0,
       stock_physical: Math.max(0, parseInt(pStock, 10) || 0),
@@ -467,7 +472,15 @@ export default function StockPage() {
                             <span>
                               Web: <strong className="text-indigo-700">{formatMoney(p.online_price)}</strong>
                             </span>
-                            <span className="text-slate-400">Costo: {formatMoney(p.cost_price)}</span>
+                            <span className="text-slate-500">
+                              Costo real: <strong className="text-slate-700">{formatMoney(getProductRealCost(p))}</strong>
+                              {Number(p.freight_cost) > 0 && (
+                                <span className="text-slate-400">
+                                  {' '}
+                                  ({formatMoney(p.cost_price)} + {formatMoney(p.freight_cost)} flete)
+                                </span>
+                              )}
+                            </span>
                           </div>
                         </div>
 
@@ -676,7 +689,7 @@ export default function StockPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     {editingProd ? 'Stock Físico *' : 'Stock Inicial *'}
@@ -701,6 +714,24 @@ export default function StockPage() {
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Flete ($)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={pFreight}
+                    onChange={(e) => setPFreight(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-slate-100 border border-slate-200 px-3 py-2 flex items-center justify-between text-xs">
+                <span className="text-slate-600 font-medium">Costo real (Costo + Flete):</span>
+                <span className="font-bold text-slate-900 text-sm">
+                  {formatMoney((Number(pCost) || 0) + (Number(pFreight) || 0))}
+                </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">

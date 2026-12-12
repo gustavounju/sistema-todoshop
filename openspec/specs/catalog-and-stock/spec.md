@@ -7,8 +7,10 @@ Cada producto individual representa un artículo físico en inventario.
 - `id`: UUID
 - `name`: string (obligatorio, ej. "Auto a control remoto")
 - `sku` / `barcode`: string (opcional)
-- `cost_price`: decimal >= 0 (costo de compra)
-- `presencial_price`: decimal >= 0 (precio presencial: costo + ganancia, sin impuestos ni comisiones)
+- `cost_price`: decimal >= 0 (costo base de compra)
+- `freight_cost`: decimal >= 0 (costo de flete por unidad, default `0`)
+- `real_cost`: decimal calculado = `cost_price + freight_cost` (costo real total)
+- `presencial_price`: decimal >= 0 (precio presencial: basado en costo real + ganancia, sin impuestos ni comisiones)
 - `online_price`: decimal >= 0 (precio online cargado **manualmente** contemplando retenciones de Mercado Pago, tarjeta y envío)
 - `stock_physical`: integer >= 0 (cantidad física real en mano/depósito)
 - `stock_reserved`: integer >= 0 (cantidad comprometida en reservas activas)
@@ -18,9 +20,10 @@ Cada producto individual representa un artículo físico en inventario.
 
 ### Requisitos e Invariantes
 - **REQ-CAT-01 (Doble precio):** Todo producto debe almacenar `presencial_price` y `online_price` de forma independiente. El precio online (web) se ingresa manualmente.
-- **REQ-CAT-02 (Alta y carga inicial de producto):** El sistema debe permitir crear un producto cargando en el mismo flujo su nombre, costo (opcional), **stock inicial** (`stock_physical`), **precio presencial** (`presencial_price`) y **precio web/online** (`online_price`).
-- **REQ-CAT-03 (Ingreso de mercadería / ajuste de stock):** Debe permitir sumar unidades al `stock_physical` de un producto existente (reposición de compra) o realizar ajustes manuales de inventario.
-- **REQ-CAT-04 (Stock en vivo):** `stock_available` siempre debe reflejar `stock_physical - stock_reserved` en tiempo real tras cada alta, reposición, venta, reserva, cancelación o ajuste manual de inventario.
+- **REQ-CAT-02 (Alta y carga inicial de producto):** El sistema debe permitir crear un producto cargando en el mismo flujo su nombre, costo base, **flete** (opcional, default `0`), **stock inicial** (`stock_physical`), **precio presencial** (`presencial_price`) y **precio web/online** (`online_price`).
+- **REQ-CAT-03 (Costo real con flete):** El costo real de cada producto se calcula como `cost_price + freight_cost` y se muestra en vivo al crear/editar el producto y en el listado de stock como referencia para definir los precios de venta.
+- **REQ-CAT-04 (Ingreso de mercadería / ajuste de stock):** Debe permitir sumar unidades al `stock_physical` de un producto existente (reposición de compra) o realizar ajustes manuales de inventario.
+- **REQ-CAT-05 (Stock en vivo):** `stock_available` siempre debe reflejar `stock_physical - stock_reserved` en tiempo real tras cada alta, reposición, venta, reserva, cancelación o ajuste manual de inventario.
 - **INV-CAT-01:** `stock_reserved` nunca puede ser negativo ni mayor que `stock_physical` (`0 <= stock_reserved <= stock_physical`).
 - **INV-CAT-02:** No se permite vender ni reservar más unidades que `stock_available`.
 

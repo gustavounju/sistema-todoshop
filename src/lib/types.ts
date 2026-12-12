@@ -7,6 +7,7 @@ export interface Product {
   name: string;
   sku: string | null;
   cost_price: number;
+  freight_cost: number;
   presencial_price: number;
   online_price: number;
   stock_physical: number;
@@ -111,6 +112,10 @@ export function formatMoney(value: number): string {
     currency: 'ARS',
     maximumFractionDigits: 0,
   }).format(value || 0);
+}
+
+export function getProductRealCost(product: Pick<Product, 'cost_price' | 'freight_cost'>): number {
+  return Number(product.cost_price || 0) + Number(product.freight_cost || 0);
 }
 
 export function getProductAvailable(product: Pick<Product, 'stock_physical' | 'stock_reserved'>): number {

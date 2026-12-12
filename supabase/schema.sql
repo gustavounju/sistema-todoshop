@@ -17,6 +17,7 @@ create table if not exists public.products (
   name text not null,
   sku text,
   cost_price numeric(12,2) not null default 0 check (cost_price >= 0),
+  freight_cost numeric(12,2) not null default 0 check (freight_cost >= 0),
   presencial_price numeric(12,2) not null check (presencial_price >= 0),
   online_price numeric(12,2) not null check (online_price >= 0),
   stock_physical integer not null default 0 check (stock_physical >= 0),
