@@ -25,6 +25,7 @@ interface CartItem {
   max_available: number;
   presencial_price: number;
   online_price: number;
+  unit_price: number;
 }
 
 export default function VenderPage() {
@@ -41,6 +42,8 @@ export default function VenderPage() {
   const [initialPayment, setInitialPayment] = useState('');
   const [installmentCount, setInstallmentCount] = useState(2);
   const [firstDueDate, setFirstDueDate] = useState('');
+  const [discountPct, setDiscountPct] = useState('0');
+  const [transferDiscountPct, setTransferDiscountPct] = useState('0');
   const [notes, setNotes] = useState('');
 
   useEffect(() => {
@@ -81,12 +84,26 @@ export default function VenderPage() {
     return map;
   }, [products]);
 
-  const total = useMemo(() => {
-    return cart.reduce((acc, item) => {
-      const price = channel === 'presencial' ? item.presencial_price : item.online_price;
-      return acc + price * item.quantity;
-    }, 0);
-  }, [cart, channel]);
+  const grossSubtotal = useMemo(() => {
+    return cart.reduce((acc, item) => acc + item.unit_price * item.quantity, 0);
+  }, [cart]);
+
+  const d1 = Math.min(100, Math.max(0, Number(discountPct) || 0));
+  const showTransferDiscount = channel === 'online' || paymentMethod === 'transferencia';
+  const d2 = showTransferDiscount ? Math.min(100, Math.max(0, Number(transferDiscountPct) || 0)) : 0;
+  const discountFactor = (1 - d1 / 100) * (1 - d2 / 100);
+  const afterFirstDiscount = Math.round(grossSubtotal * (1 - d1 / 100) * 100) / 100;
+  const total = Math.round(afterFirstDiscount * (1 - d2 / 100) * 100) / 100;
+
+  function handleChannelChange(nextChannel: Channel) {
+    setChannel(nextChannel);
+    setCart((prev) =>
+      prev.map((item) => ({
+        ...item,
+        unit_price: nextChannel === 'presencial' ? item.presencial_price : item.online_price,
+      }))
+    );
+  }
 
   function addToCart(type: 'product' | 'combo', id: string) {
     if (!id) return;
@@ -117,6 +134,7 @@ export default function VenderPage() {
           max_available: avail,
           presencial_price: Number(p.presencial_price),
           online_price: Number(p.online_price),
+          unit_price: channel === 'presencial' ? Number(p.presencial_price) : Number(p.online_price),
         },
       ]);
     } else {
@@ -134,6 +152,7 @@ export default function VenderPage() {
           max_available: avail,
           presencial_price: Number(cb.presencial_price),
           online_price: Number(cb.online_price),
+          unit_price: channel === 'presencial' ? Number(cb.presencial_price) : Number(cb.online_price),
         },
       ]);
     }
@@ -203,6 +222,12 @@ export default function VenderPage() {
       return;
     }
 
+    const discountTag =
+      d1 > 0 || d2 > 0
+        ? `[Desc: ${d1}%${d2 > 0 ? ` + Transf: ${d2}%` : ''}]`
+        : '';
+    const finalNotes = [discountTag, notes.trim()].filter(Boolean).join(' ') || null;
+
     setSubmitting(true);
     const supabase = createClient();
     const { error } = await supabase.rpc('create_sale', {
@@ -212,13 +237,13 @@ export default function VenderPage() {
       p_initial_payment: initVal,
       p_payment_method: paymentMethod,
       p_installments: buildInstallments(),
-      p_notes: notes.trim() || null,
+      p_notes: finalNotes,
       p_items: cart.map((item) => ({
         item_type: item.item_type,
         product_id: item.item_type === 'product' ? item.id : null,
         combo_id: item.item_type === 'combo' ? item.id : null,
         quantity: item.quantity,
-        unit_price: channel === 'presencial' ? item.presencial_price : item.online_price,
+        unit_price: Math.round(item.unit_price * discountFactor * 100) / 100,
       })),
     });
 
@@ -240,7 +265,7 @@ export default function VenderPage() {
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => setChannel('presencial')}
+              onClick={() => handleChannelChange('presencial')}
               className={`py-2.5 px-3 rounded-xl text-sm font-semibold border transition cursor-pointer ${
                 channel === 'presencial'
                   ? 'bg-indigo-600 text-white border-indigo-600'
@@ -251,7 +276,7 @@ export default function VenderPage() {
             </button>
             <button
               type="button"
-              onClick={() => setChannel('online')}
+              onClick={() => handleChannelChange('online')}
               className={`py-2.5 px-3 rounded-xl text-sm font-semibold border transition cursor-pointer ${
                 channel === 'online'
                   ? 'bg-indigo-600 text-white border-indigo-600'
@@ -362,42 +387,141 @@ export default function VenderPage() {
             <p className="text-xs text-slate-400 text-center py-2">El carrito está vacío.</p>
           ) : (
             <div className="space-y-2">
-              {cart.map((item, idx) => {
-                const unitPrice = channel === 'presencial' ? item.presencial_price : item.online_price;
-                return (
-                  <div
-                    key={`${item.item_type}-${item.id}`}
-                    className="flex items-center justify-between gap-2 bg-slate-50 rounded-xl p-2.5 border border-slate-200"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-slate-900 truncate">{item.name}</p>
-                      <p className="text-xs text-slate-500">
-                        {formatMoney(unitPrice)} c/u · Subtotal: {formatMoney(unitPrice * item.quantity)}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+              {cart.map((item, idx) => (
+                <div
+                  key={`${item.item_type}-${item.id}`}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 rounded-xl p-2.5 border border-slate-200"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-slate-900 truncate">{item.name}</p>
+                    <p className="text-xs text-slate-500">
+                      Subtotal: {formatMoney(item.unit_price * item.quantity)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1">
+                      <span className="text-xs text-slate-500">$</span>
                       <input
                         type="number"
-                        min="1"
-                        max={item.max_available}
-                        value={item.quantity}
+                        min="0"
+                        step="1"
+                        title="Precio unitario (editable para descuentos puntuales)"
+                        value={item.unit_price}
                         onChange={(e) => {
-                          const q = Math.min(item.max_available, Math.max(1, Number(e.target.value) || 1));
-                          setCart(cart.map((c, i) => (i === idx ? { ...c, quantity: q } : c)));
+                          const p = Math.max(0, Number(e.target.value) || 0);
+                          setCart(cart.map((c, i) => (i === idx ? { ...c, unit_price: p } : c)));
                         }}
-                        className="w-14 rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm text-center"
+                        className="w-24 rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm text-right"
                       />
-                      <button
-                        type="button"
-                        onClick={() => setCart(cart.filter((_, i) => i !== idx))}
-                        className="text-rose-500 p-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
                     </div>
+                    <span className="text-xs text-slate-400">×</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max={item.max_available}
+                      value={item.quantity}
+                      onChange={(e) => {
+                        const q = Math.min(item.max_available, Math.max(1, Number(e.target.value) || 1));
+                        setCart(cart.map((c, i) => (i === idx ? { ...c, quantity: q } : c)));
+                      }}
+                      className="w-14 rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm text-center"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setCart(cart.filter((_, i) => i !== idx))}
+                      className="text-rose-500 p-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
-                );
-              })}
+                </div>
+              ))}
+
+              {/* Descuentos variables en cascada */}
+              <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3 space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-medium text-slate-700">Descuento (%)</label>
+                      <div className="flex gap-1">
+                        {[0, 10, 15].map((pct) => (
+                          <button
+                            key={pct}
+                            type="button"
+                            onClick={() => setDiscountPct(String(pct))}
+                            className={`px-1.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
+                              d1 === pct ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-300'
+                            }`}
+                          >
+                            {pct}%
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      value={discountPct}
+                      onChange={(e) => setDiscountPct(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                    />
+                  </div>
+
+                  {showTransferDiscount && (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-medium text-slate-700">Extra Transferencia (%)</label>
+                        <div className="flex gap-1">
+                          {[0, 10, 15].map((pct) => (
+                            <button
+                              key={pct}
+                              type="button"
+                              onClick={() => setTransferDiscountPct(String(pct))}
+                              className={`px-1.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
+                                d2 === pct ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 border border-slate-300'
+                              }`}
+                            >
+                              {pct}%
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.5"
+                        value={transferDiscountPct}
+                        onChange={(e) => setTransferDiscountPct(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {(d1 > 0 || d2 > 0) && (
+                  <div className="text-xs text-slate-600 space-y-0.5 pt-1 border-t border-indigo-200/70">
+                    <div className="flex justify-between">
+                      <span>Subtotal lista:</span>
+                      <span>{formatMoney(grossSubtotal)}</span>
+                    </div>
+                    {d1 > 0 && (
+                      <div className="flex justify-between text-indigo-700">
+                        <span>Luego de {d1}% desc.:</span>
+                        <span>{formatMoney(afterFirstDiscount)}</span>
+                      </div>
+                    )}
+                    {d2 > 0 && (
+                      <div className="flex justify-between text-emerald-700 font-medium">
+                        <span>Luego de {d2}% extra transf.:</span>
+                        <span>{formatMoney(total)}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-200">
                 <span className="text-sm font-semibold text-slate-700">Total Venta</span>

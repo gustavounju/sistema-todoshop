@@ -39,8 +39,13 @@ Una venta puede incluir productos individuales, combos o una mezcla de ambos.
 - **REQ-SAL-01 (Precio según canal):**
   - Si `channel == 'presencial'`, los ítems toman por defecto `presencial_price`.
   - Si `channel == 'online'`, los ítems toman por defecto `online_price` (manual).
-- **REQ-SAL-02 (Descuento de stock):** Al confirmar una venta directa, se descuenta `stock_physical` de los productos (y de los componentes si es combo) de forma atómica.
-- **REQ-SAL-03 (Modalidades de pago):**
+- **REQ-SAL-02 (Precios editables y descuentos variables en cascada):**
+  - Cada ítem en el carrito de venta permite editar su `unit_price` manualmente (para acuerdos o descuentos puntuales a un cliente sin modificar el precio de lista del catálogo).
+  - La venta permite ingresar un **descuento general variable (%)** libre (con accesos rápidos opcionales como `0%`, `10%`, `15%`).
+  - En canal `online` (o al cobrar por `transferencia`), permite ingresar un **descuento adicional por transferencia (%)** variable.
+  - Los descuentos se aplican **en cascada**: primero se aplica el descuento general sobre el subtotal y sobre ese resultado se aplica el descuento adicional por transferencia (`total = subtotal * (1 - d1/100) * (1 - d2/100)`).
+- **REQ-SAL-03 (Descuento de stock):** Al confirmar una venta directa, se descuenta `stock_physical` de los productos (y de los componentes si es combo) de forma atómica.
+- **REQ-SAL-04 (Modalidades de pago):**
   1. `contado`: Se registra un pago por el `total_amount`. La venta nace `pagada` (`balance_due = 0`).
   2. `inicial_y_cuotas` (típico presencial): Se registra un pago inicial (`initial_payment > 0`) y el saldo restante (`total_amount - initial_payment`) se divide en `N` cuotas (`Installment`) con sus fechas de vencimiento.
   3. `fiado_sin_inicial` (sin pago inicial): `paid_amount = 0`, `balance_due = total_amount`. Se genera al menos 1 compromiso de cobro (`Installment` o fecha de cobro) para que aparezca en los recordatorios.
