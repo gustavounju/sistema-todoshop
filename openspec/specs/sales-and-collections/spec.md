@@ -1,0 +1,70 @@
+# Especificación: Ventas, Cuotas y Recordatorios de Cobranza (`sales-and-collections`)
+
+## 1. Clientes
+Toda venta o reserva debe identificar a quién se le vendió.
+
+### Entidad `Customer`
+- `id`: UUID
+- `name`: string (obligatorio)
+- `phone`: string (opcional pero recomendado, ej. WhatsApp para recordatorios)
+- `notes`: string (opcional, ej. referencia de trabajo/barrio)
+
+---
+
+## 2. Ventas (`Sale`)
+Una venta puede incluir productos individuales, combos o una mezcla de ambos.
+
+### Entidad `Sale` y `SaleItem`
+- `Sale`:
+  - `id`: UUID
+  - `customer_id`: UUID (obligatorio)
+  - `channel`: `'presencial' | 'online'`
+  - `payment_mode`: `'contado' | 'inicial_y_cuotas' | 'fiado_sin_inicial'`
+  - `total_amount`: decimal >= 0 (calculado a partir de los ítems según el `channel`)
+  - `paid_amount`: decimal >= 0 (suma de todos los pagos registrados)
+  - `balance_due`: decimal calculado = `total_amount - paid_amount`
+  - `status`: `'pagada' | 'pendiente' | 'parcial' | 'anulada'`
+  - `sale_date`: timestamp
+  - `notes`: string (opcional)
+- `SaleItem`:
+  - `id`: UUID
+  - `sale_id`: UUID
+  - `item_type`: `'product' | 'combo'`
+  - `product_id` (nullable) / `combo_id` (nullable)
+  - `quantity`: integer >= 1
+  - `unit_price`: decimal >= 0 (snapshot del precio presencial u online al momento de vender)
+  - `subtotal`: decimal = `quantity * unit_price`
+
+### Requisitos por Canal y Modalidad de Pago
+- **REQ-SAL-01 (Precio según canal):**
+  - Si `channel == 'presencial'`, los ítems toman por defecto `presencial_price`.
+  - Si `channel == 'online'`, los ítems toman por defecto `online_price` (manual).
+- **REQ-SAL-02 (Descuento de stock):** Al confirmar una venta directa, se descuenta `stock_physical` de los productos (y de los componentes si es combo) de forma atómica.
+- **REQ-SAL-03 (Modalidades de pago):**
+  1. `contado`: Se registra un pago por el `total_amount`. La venta nace `pagada` (`balance_due = 0`).
+  2. `inicial_y_cuotas` (típico presencial): Se registra un pago inicial (`initial_payment > 0`) y el saldo restante (`total_amount - initial_payment`) se divide en `N` cuotas (`Installment`) con sus fechas de vencimiento.
+  3. `fiado_sin_inicial` (sin pago inicial): `paid_amount = 0`, `balance_due = total_amount`. Se genera al menos 1 compromiso de cobro (`Installment` o fecha de cobro) para que aparezca en los recordatorios.
+
+---
+
+## 3. Cuotas y Pagos (`Installment` y `Payment`)
+- `Installment`:
+  - `id`, `sale_id`, `installment_number` (1..N), `due_date` (fecha de vencimiento), `amount_due`, `amount_paid`, `status` (`'pendiente' | 'parcial' | 'pagada' | 'vencida'`).
+- `Payment`:
+  - `id`, `sale_id`, `installment_id` (nullable), `amount` (> 0), `payment_method` (`'efectivo' | 'transferencia' | 'mercado_pago' | 'tarjeta'`), `paid_at`, `notes`.
+
+### Requisitos e Invariantes
+- **REQ-PAY-01 (Registro de cobro):** Al registrar un pago contra una venta o cuota, se actualiza `amount_paid` de la cuota (o se imputa a la cuota pendiente más antigua si se paga a nivel venta) y se recalcula `paid_amount` y `status` de la venta.
+- **INV-PAY-01:** La suma de pagos de una venta no puede superar `total_amount`.
+- **INV-PAY-02:** Una venta pasa automáticamente a `pagada` cuando `balance_due == 0`.
+
+---
+
+## 4. Panel de Recordatorios ("Acordarse de cobrar")
+- **REQ-COL-01 (Priorización de cobros):** El tablero principal debe mostrar de forma inmediata:
+  - **Vencidos:** Cuotas o compromisos con `due_date < hoy` y saldo > 0 (destacados en rojo).
+  - **Para cobrar hoy / esta semana:** Cuotas con `due_date` entre hoy y +7 días.
+  - **Deuda total por cobrar:** Suma de `balance_due` de todas las ventas activas.
+- **REQ-COL-02 (Acción rápida):** Desde cada tarjeta de cobro pendiente se debe poder:
+  1. Registrar el cobro en 1-2 toques.
+  2. Abrir WhatsApp (`wa.me/...`) con un mensaje prearmado amable recordando el saldo/cuota (si el cliente tiene teléfono cargado).
