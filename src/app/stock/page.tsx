@@ -52,8 +52,9 @@ export default function StockPage() {
   const [pMinAlert, setPMinAlert] = useState('2');
   const [savingProd, setSavingProd] = useState(false);
 
-  // Modal Nuevo Combo
+  // Modal Nuevo/Editar Combo
   const [showComboModal, setShowComboModal] = useState(false);
+  const [editingCombo, setEditingCombo] = useState<Combo | null>(null);
   const [cName, setCName] = useState('');
   const [cPresencial, setCPresencial] = useState('');
   const [cOnline, setCOnline] = useState('');
@@ -202,10 +203,25 @@ export default function StockPage() {
 
   // Combos
   function openNewCombo() {
+    setEditingCombo(null);
     setCName('');
     setCPresencial('');
     setCOnline('');
     setCItems(products.length > 0 ? [{ product_id: products[0].id, quantity: 1 }] : []);
+    setShowComboModal(true);
+  }
+
+  function openEditCombo(c: Combo) {
+    setEditingCombo(c);
+    setCName(c.name);
+    setCPresencial(String(c.presencial_price));
+    setCOnline(String(c.online_price));
+    setCItems(
+      (c.combo_items ?? []).map((ci) => ({
+        product_id: ci.product_id,
+        quantity: ci.quantity,
+      }))
+    );
     setShowComboModal(true);
   }
 
@@ -217,25 +233,57 @@ export default function StockPage() {
     }
     setSavingCombo(true);
     const supabase = createClient();
-    const { data: combo, error } = await supabase
-      .from('combos')
-      .insert({
-        name: cName.trim(),
-        presencial_price: Number(cPresencial) || 0,
-        online_price: Number(cOnline) || 0,
-      })
-      .select()
-      .single();
 
-    if (error || !combo) {
-      setSavingCombo(false);
-      alert(error?.message ?? 'Error al crear combo');
-      return;
+    let comboId = editingCombo?.id;
+
+    if (editingCombo) {
+      const { error } = await supabase
+        .from('combos')
+        .update({
+          name: cName.trim(),
+          presencial_price: Number(cPresencial) || 0,
+          online_price: Number(cOnline) || 0,
+        })
+        .eq('id', editingCombo.id);
+
+      if (error) {
+        setSavingCombo(false);
+        alert(error.message);
+        return;
+      }
+
+      const { error: delError } = await supabase
+        .from('combo_items')
+        .delete()
+        .eq('combo_id', editingCombo.id);
+
+      if (delError) {
+        setSavingCombo(false);
+        alert(delError.message);
+        return;
+      }
+    } else {
+      const { data: combo, error } = await supabase
+        .from('combos')
+        .insert({
+          name: cName.trim(),
+          presencial_price: Number(cPresencial) || 0,
+          online_price: Number(cOnline) || 0,
+        })
+        .select()
+        .single();
+
+      if (error || !combo) {
+        setSavingCombo(false);
+        alert(error?.message ?? 'Error al crear combo');
+        return;
+      }
+      comboId = combo.id;
     }
 
     const { error: itemsError } = await supabase.from('combo_items').insert(
       cItems.map((ci) => ({
-        combo_id: combo.id,
+        combo_id: comboId!,
         product_id: ci.product_id,
         quantity: ci.quantity,
       }))
@@ -247,6 +295,26 @@ export default function StockPage() {
       return;
     }
     setShowComboModal(false);
+    loadData();
+  }
+
+  async function handleDeleteCombo(c: Combo) {
+    if (!confirm(`¿Borrar el combo "${c.name}"?`)) return;
+    const supabase = createClient();
+    const { error } = await supabase.from('combos').delete().eq('id', c.id);
+
+    if (error) {
+      // Si tiene ventas o reservas asociadas (FK 23503), hacemos baja lógica
+      const { error: softErr } = await supabase
+        .from('combos')
+        .update({ active: false })
+        .eq('id', c.id);
+
+      if (softErr) {
+        alert(softErr.message);
+        return;
+      }
+    }
     loadData();
   }
 
@@ -585,6 +653,20 @@ export default function StockPage() {
                           </li>
                         ))}
                       </ul>
+                      <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex justify-end gap-1.5">
+                        <button
+                          onClick={() => openEditCombo(c)}
+                          className="px-2.5 h-7 rounded-lg border border-slate-300 text-xs text-slate-700 hover:bg-slate-50 font-medium cursor-pointer"
+                        >
+                          Editar
+                        </button>
+                        <button
+                          onClick={() => handleDeleteCombo(c)}
+                          className="px-2.5 h-7 rounded-lg border border-rose-200 bg-rose-50 text-xs text-rose-700 hover:bg-rose-100 font-medium cursor-pointer"
+                        >
+                          Borrar
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -810,7 +892,9 @@ export default function StockPage() {
       {showComboModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 shadow-xl max-h-[90vh] overflow-y-auto">
-            <h3 className="text-base font-bold text-slate-900">Nuevo Combo</h3>
+            <h3 className="text-base font-bold text-slate-900">
+              {editingCombo ? 'Editar Combo' : 'Nuevo Combo'}
+            </h3>
             <form onSubmit={handleSaveCombo} className="mt-3 space-y-3">
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">Nombre del Combo *</label>
@@ -918,7 +1002,7 @@ export default function StockPage() {
                   disabled={savingCombo}
                   className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
                 >
-                  {savingCombo ? 'Guardando...' : 'Crear Combo'}
+                  {savingCombo ? 'Guardando...' : editingCombo ? 'Guardar Cambios' : 'Crear Combo'}
                 </button>
               </div>
             </form>

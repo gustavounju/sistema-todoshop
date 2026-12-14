@@ -37,8 +37,9 @@ Un combo agrupa 2 o más productos individuales bajo un precio propio (presencia
 - `ComboItem`: `combo_id`, `product_id`, `quantity` (integer >= 1).
 
 ### Requisitos e Invariantes
-- **REQ-CMB-01 (Stock dinámico de combo):** El stock disponible de un combo no se guarda manualmente; se calcula en vivo como el mínimo de `floor(product.stock_available / item.quantity)` entre todos sus componentes.
-- **REQ-CMB-02 (Descuento de componentes):** Al vender o reservar un combo (cantidad `N`), se descuenta o reserva `N * item.quantity` de cada producto componente.
+- **REQ-CMB-01 (Stock dinámico de combo):** El stock disponible de un combo no se guarda manualmente ni descuenta stock al definirlo; se calcula en vivo como el mínimo de `floor(product.stock_available / item.quantity)` entre todos sus componentes, permitiendo seguir vendiendo los productos por separado.
+- **REQ-CMB-02 (Descuento de componentes):** Al vender o reservar un combo (cantidad `N`), se descuenta o reserva `N * item.quantity` de cada producto componente de forma atómica.
+- **REQ-CMB-03 (Edición y baja de combos):** El sistema debe permitir editar un combo (nombre, precios presencial/web y productos componentes) y eliminarlo. Si el combo ya fue utilizado en ventas o reservas históricas, se realiza baja lógica (`active = false`) para preservar el historial.
 
 ---
 
