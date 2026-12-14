@@ -31,7 +31,15 @@ import {
 type Tab = 'productos' | 'combos' | 'reservas';
 
 export default function StockPage() {
-  const [tab, setTab] = useState<Tab>('productos');
+  const [tab, setTab] = useState<Tab>(() => {
+    if (typeof window !== 'undefined') {
+      const t = new URLSearchParams(window.location.search).get('tab');
+      if (t === 'reservas' || t === 'combos' || t === 'productos') {
+        return t;
+      }
+    }
+    return 'productos';
+  });
   const [products, setProducts] = useState<Product[]>([]);
   const [combos, setCombos] = useState<Combo[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
@@ -80,20 +88,7 @@ export default function StockPage() {
   const [convDueDate, setConvDueDate] = useState('');
   const [savingConv, setSavingConv] = useState(false);
 
-  useEffect(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 30);
-    setConvDueDate(d.toISOString().slice(0, 10));
-    if (typeof window !== 'undefined') {
-      const t = new URLSearchParams(window.location.search).get('tab');
-      if (t === 'reservas' || t === 'combos' || t === 'productos') {
-        setTab(t);
-      }
-    }
-  }, []);
-
   const loadData = useCallback(async () => {
-    setLoading(true);
     const supabase = createClient();
     const [prodRes, comboRes, resRes, custRes] = await Promise.all([
       supabase.from('products').select('*').eq('active', true).order('name'),
@@ -114,8 +109,34 @@ export default function StockPage() {
   }, []);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let active = true;
+    const supabase = createClient();
+
+    Promise.all([
+      supabase.from('products').select('*').eq('active', true).order('name'),
+      supabase.from('combos').select('*, combo_items(*, product:products(*))').eq('active', true).order('name'),
+      supabase
+        .from('reservations')
+        .select('*, customer:customers(*), reservation_items(*, product:products(name), combo:combos(name))')
+        .eq('status', 'activa')
+        .order('created_at', { ascending: false }),
+      supabase.from('customers').select('*').order('name'),
+    ]).then(([prodRes, comboRes, resRes, custRes]) => {
+      if (!active) return;
+      setProducts((prodRes.data as Product[]) ?? []);
+      setCombos((comboRes.data as Combo[]) ?? []);
+      setReservations((resRes.data as Reservation[]) ?? []);
+      setCustomers((custRes.data as Customer[]) ?? []);
+      const due = new Date();
+      due.setDate(due.getDate() + 30);
+      setConvDueDate(due.toISOString().slice(0, 10));
+      setLoading(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const productsById = useMemo(() => {
     const map = new Map<string, Product>();
@@ -183,7 +204,7 @@ export default function StockPage() {
       return;
     }
     setShowProdModal(false);
-    loadData();
+    await loadData();
   }
 
   async function adjustPhysicalStock(p: Product, delta: number) {
@@ -198,7 +219,7 @@ export default function StockPage() {
       alert(error.message);
       return;
     }
-    loadData();
+    await loadData();
   }
 
   // Combos
@@ -295,7 +316,7 @@ export default function StockPage() {
       return;
     }
     setShowComboModal(false);
-    loadData();
+    await loadData();
   }
 
   async function handleDeleteCombo(c: Combo) {
@@ -304,7 +325,6 @@ export default function StockPage() {
     const { error } = await supabase.from('combos').delete().eq('id', c.id);
 
     if (error) {
-      // Si tiene ventas o reservas asociadas (FK 23503), hacemos baja lógica
       const { error: softErr } = await supabase
         .from('combos')
         .update({ active: false })
@@ -315,7 +335,7 @@ export default function StockPage() {
         return;
       }
     }
-    loadData();
+    await loadData();
   }
 
   // Reservas
@@ -395,7 +415,7 @@ export default function StockPage() {
       return;
     }
     setShowResModal(false);
-    loadData();
+    await loadData();
   }
 
   async function handleCancelReservation(resId: string) {
@@ -406,7 +426,7 @@ export default function StockPage() {
       alert(error.message);
       return;
     }
-    loadData();
+    await loadData();
   }
 
   async function handleConvertReservation(e: React.FormEvent) {
@@ -452,7 +472,7 @@ export default function StockPage() {
       return;
     }
     setConvertingRes(null);
-    loadData();
+    await loadData();
   }
 
   return (
@@ -462,27 +482,24 @@ export default function StockPage() {
         <div className="grid grid-cols-3 bg-slate-200/70 p-1 rounded-xl gap-1">
           <button
             onClick={() => setTab('productos')}
-            className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer ${
-              tab === 'productos' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
-            }`}
+            className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer ${tab === 'productos' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
+              }`}
           >
             <Boxes className="w-4 h-4" />
             Productos ({products.length})
           </button>
           <button
             onClick={() => setTab('combos')}
-            className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer ${
-              tab === 'combos' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
-            }`}
+            className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer ${tab === 'combos' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
+              }`}
           >
             <Layers className="w-4 h-4" />
             Combos ({combos.length})
           </button>
           <button
             onClick={() => setTab('reservas')}
-            className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer ${
-              tab === 'reservas' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
-            }`}
+            className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer ${tab === 'reservas' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
+              }`}
           >
             <BookmarkCheck className="w-4 h-4" />
             Reservas ({reservations.length})
@@ -554,13 +571,12 @@ export default function StockPage() {
 
                         <div className="text-right shrink-0">
                           <span
-                            className={`inline-block text-xs font-bold px-2.5 py-1 rounded-full ${
-                              available === 0
+                            className={`inline-block text-xs font-bold px-2.5 py-1 rounded-full ${available === 0
                                 ? 'bg-rose-100 text-rose-700'
                                 : lowStock
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-emerald-100 text-emerald-700'
-                            }`}
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-emerald-100 text-emerald-700'
+                              }`}
                           >
                             Disp: {available}
                           </span>
@@ -639,9 +655,8 @@ export default function StockPage() {
                           </div>
                         </div>
                         <span
-                          className={`text-xs font-bold px-2.5 py-1 rounded-full ${
-                            avail === 0 ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
-                          }`}
+                          className={`text-xs font-bold px-2.5 py-1 rounded-full ${avail === 0 ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
+                            }`}
                         >
                           Disp: {avail}
                         </span>
@@ -649,7 +664,7 @@ export default function StockPage() {
                       <ul className="mt-2 pt-2 border-t border-slate-100 text-xs text-slate-600 space-y-0.5">
                         {(c.combo_items ?? []).map((ci) => (
                           <li key={ci.id}>
-                            • {ci.quantity}x {ci.product?.name ?? 'Producto'}
+                            - {ci.quantity}x {ci.product?.name ?? 'Producto'}
                           </li>
                         ))}
                       </ul>

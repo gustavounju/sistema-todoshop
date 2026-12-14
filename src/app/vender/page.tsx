@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Plus, ShoppingCart, Trash2, UserPlus } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
@@ -45,12 +45,6 @@ export default function VenderPage() {
   const [discountPct, setDiscountPct] = useState('0');
   const [transferDiscountPct, setTransferDiscountPct] = useState('0');
   const [notes, setNotes] = useState('');
-
-  useEffect(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 30);
-    setFirstDueDate(d.toISOString().slice(0, 10));
-  }, []);
   const [submitting, setSubmitting] = useState(false);
 
   // Cliente rápido inline
@@ -58,25 +52,32 @@ export default function VenderPage() {
   const [qcName, setQcName] = useState('');
   const [qcPhone, setQcPhone] = useState('');
 
-  const loadData = useCallback(async () => {
+  useEffect(() => {
+    let active = true;
     const supabase = createClient();
-    const [prodRes, comboRes, custRes] = await Promise.all([
+
+    Promise.all([
       supabase.from('products').select('*').eq('active', true).order('name'),
       supabase.from('combos').select('*, combo_items(*, product:products(*))').eq('active', true).order('name'),
       supabase.from('customers').select('*').order('name'),
-    ]);
-    setProducts((prodRes.data as Product[]) ?? []);
-    setCombos((comboRes.data as Combo[]) ?? []);
-    const custs = (custRes.data as Customer[]) ?? [];
-    setCustomers(custs);
-    if (custs.length > 0 && !customerId) {
-      setCustomerId(custs[0].id);
-    }
-  }, [customerId]);
+    ]).then(([prodRes, comboRes, custRes]) => {
+      if (!active) return;
+      setProducts((prodRes.data as Product[]) ?? []);
+      setCombos((comboRes.data as Combo[]) ?? []);
+      const custs = (custRes.data as Customer[]) ?? [];
+      setCustomers(custs);
+      if (custs.length > 0) {
+        setCustomerId((prev) => prev || custs[0].id);
+      }
+      const d = new Date();
+      d.setDate(d.getDate() + 30);
+      setFirstDueDate(d.toISOString().slice(0, 10));
+    });
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const productsById = useMemo(() => {
     const map = new Map<string, Product>();
@@ -186,7 +187,7 @@ export default function VenderPage() {
     const balance = Math.max(0, total - initial);
     if (balance <= 0) return [];
 
-    const count = paymentMode === 'fiado_sin_inicial' ? Math.max(1, installmentCount) : Math.max(1, installmentCount);
+    const count = Math.max(1, installmentCount);
     const baseAmount = Math.floor((balance / count) * 100) / 100;
     const result: { due_date: string; amount_due: number }[] = [];
 
@@ -266,22 +267,20 @@ export default function VenderPage() {
             <button
               type="button"
               onClick={() => handleChannelChange('presencial')}
-              className={`py-2.5 px-3 rounded-xl text-sm font-semibold border transition cursor-pointer ${
-                channel === 'presencial'
+              className={`py-2.5 px-3 rounded-xl text-sm font-semibold border transition cursor-pointer ${channel === 'presencial'
                   ? 'bg-indigo-600 text-white border-indigo-600'
                   : 'bg-slate-50 text-slate-700 border-slate-300'
-              }`}
+                }`}
             >
               Presencial (Sin imp.)
             </button>
             <button
               type="button"
               onClick={() => handleChannelChange('online')}
-              className={`py-2.5 px-3 rounded-xl text-sm font-semibold border transition cursor-pointer ${
-                channel === 'online'
+              className={`py-2.5 px-3 rounded-xl text-sm font-semibold border transition cursor-pointer ${channel === 'online'
                   ? 'bg-indigo-600 text-white border-indigo-600'
                   : 'bg-slate-50 text-slate-700 border-slate-300'
-              }`}
+                }`}
             >
               Online / Web (Precio web)
             </button>
@@ -449,9 +448,8 @@ export default function VenderPage() {
                             key={pct}
                             type="button"
                             onClick={() => setDiscountPct(String(pct))}
-                            className={`px-1.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
-                              d1 === pct ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-300'
-                            }`}
+                            className={`px-1.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${d1 === pct ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-300'
+                              }`}
                           >
                             {pct}%
                           </button>
@@ -479,9 +477,8 @@ export default function VenderPage() {
                               key={pct}
                               type="button"
                               onClick={() => setTransferDiscountPct(String(pct))}
-                              className={`px-1.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
-                                d2 === pct ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 border border-slate-300'
-                              }`}
+                              className={`px-1.5 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${d2 === pct ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 border border-slate-300'
+                                }`}
                             >
                               {pct}%
                             </button>
@@ -539,33 +536,30 @@ export default function VenderPage() {
             <button
               type="button"
               onClick={() => setPaymentMode('contado')}
-              className={`py-2 px-3 rounded-xl text-xs font-semibold border cursor-pointer ${
-                paymentMode === 'contado'
+              className={`py-2 px-3 rounded-xl text-xs font-semibold border cursor-pointer ${paymentMode === 'contado'
                   ? 'bg-emerald-600 text-white border-emerald-600'
                   : 'bg-slate-50 text-slate-700 border-slate-300'
-              }`}
+                }`}
             >
               Contado (100%)
             </button>
             <button
               type="button"
               onClick={() => setPaymentMode('inicial_y_cuotas')}
-              className={`py-2 px-3 rounded-xl text-xs font-semibold border cursor-pointer ${
-                paymentMode === 'inicial_y_cuotas'
+              className={`py-2 px-3 rounded-xl text-xs font-semibold border cursor-pointer ${paymentMode === 'inicial_y_cuotas'
                   ? 'bg-amber-500 text-white border-amber-500'
                   : 'bg-slate-50 text-slate-700 border-slate-300'
-              }`}
+                }`}
             >
               Entrega inicial + Cuotas
             </button>
             <button
               type="button"
               onClick={() => setPaymentMode('fiado_sin_inicial')}
-              className={`py-2 px-3 rounded-xl text-xs font-semibold border cursor-pointer ${
-                paymentMode === 'fiado_sin_inicial'
+              className={`py-2 px-3 rounded-xl text-xs font-semibold border cursor-pointer ${paymentMode === 'fiado_sin_inicial'
                   ? 'bg-rose-600 text-white border-rose-600'
                   : 'bg-slate-50 text-slate-700 border-slate-300'
-              }`}
+                }`}
             >
               Sin pago inicial (Fiado)
             </button>

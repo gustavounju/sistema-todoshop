@@ -19,8 +19,7 @@ export default function ClientesPage() {
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const refreshData = useCallback(async () => {
     const supabase = createClient();
     const [custRes, salesRes] = await Promise.all([
       supabase.from('customers').select('*').order('name'),
@@ -31,12 +30,29 @@ export default function ClientesPage() {
     ]);
     setCustomers((custRes.data as Customer[]) ?? []);
     setSales((salesRes.data as Sale[]) ?? []);
-    setLoading(false);
   }, []);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let active = true;
+    const supabase = createClient();
+
+    Promise.all([
+      supabase.from('customers').select('*').order('name'),
+      supabase
+        .from('sales')
+        .select('*, sale_items(*, product:products(name), combo:combos(name)), installments(*)')
+        .order('sale_date', { ascending: false }),
+    ]).then(([custRes, salesRes]) => {
+      if (!active) return;
+      setCustomers((custRes.data as Customer[]) ?? []);
+      setSales((salesRes.data as Sale[]) ?? []);
+      setLoading(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const salesByCustomer = useMemo(() => {
     const map = new Map<string, Sale[]>();
@@ -78,7 +94,7 @@ export default function ClientesPage() {
     setPhone('');
     setNotes('');
     setShowModal(false);
-    loadData();
+    await refreshData();
   }
 
   return (

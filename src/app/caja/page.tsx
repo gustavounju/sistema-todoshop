@@ -48,6 +48,12 @@ interface SaleFinanceRow {
   sale_items?: SaleItemCostRow[];
 }
 
+interface DateRanges {
+  todayStr: string;
+  weekAgoStr: string;
+  monthStartStr: string;
+}
+
 const METHOD_LABELS: Record<PaymentMethod, string> = {
   efectivo: 'Efectivo',
   transferencia: 'Transferencia',
@@ -70,30 +76,33 @@ function calcSaleItemCost(item: SaleItemCostRow): number {
   return 0;
 }
 
+function buildDateRanges(): DateRanges {
+  const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
+  const w = new Date(now);
+  w.setDate(w.getDate() - 7);
+  const weekAgoStr = w.toISOString().slice(0, 10);
+  const monthStartStr = `${now.toISOString().slice(0, 7)}-01`;
+  return { todayStr, weekAgoStr, monthStartStr };
+}
+
 export default function CajaPage() {
   const [period, setPeriod] = useState<Period>('mes');
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [sales, setSales] = useState<SaleFinanceRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [viewTab, setViewTab] = useState<'ganancias' | 'cobros'>('ganancias');
-
-  const [todayStr, setTodayStr] = useState('');
-  const [weekAgoStr, setWeekAgoStr] = useState('');
-  const [monthStartStr, setMonthStartStr] = useState('');
+  const [dateRanges, setDateRanges] = useState<DateRanges>({
+    todayStr: '',
+    weekAgoStr: '',
+    monthStartStr: '',
+  });
 
   useEffect(() => {
-    const now = new Date();
-    setTodayStr(now.toISOString().slice(0, 10));
-    const w = new Date(now);
-    w.setDate(w.getDate() - 7);
-    setWeekAgoStr(w.toISOString().slice(0, 10));
-    setMonthStartStr(`${now.toISOString().slice(0, 7)}-01`);
-  }, []);
-
-  const loadData = useCallback(async () => {
-    setLoading(true);
+    let active = true;
     const supabase = createClient();
-    const [payRes, saleRes] = await Promise.all([
+
+    Promise.all([
       supabase
         .from('payments')
         .select('*, sale:sales(channel, customer:customers(name))')
@@ -105,16 +114,20 @@ export default function CajaPage() {
         )
         .neq('status', 'anulada')
         .order('sale_date', { ascending: false }),
-    ]);
+    ]).then(([payRes, saleRes]) => {
+      if (!active) return;
+      setPayments((payRes.data as PaymentRow[]) ?? []);
+      setSales((saleRes.data as SaleFinanceRow[]) ?? []);
+      setDateRanges(buildDateRanges());
+      setLoading(false);
+    });
 
-    setPayments((payRes.data as PaymentRow[]) ?? []);
-    setSales((saleRes.data as SaleFinanceRow[]) ?? []);
-    setLoading(false);
+    return () => {
+      active = false;
+    };
   }, []);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const { todayStr, weekAgoStr, monthStartStr } = dateRanges;
 
   const inPeriod = useCallback(
     (isoDate: string) => {
@@ -189,9 +202,8 @@ export default function CajaPage() {
             <button
               key={key}
               onClick={() => setPeriod(key)}
-              className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                period === key ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
-              }`}
+              className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${period === key ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
+                }`}
             >
               {label}
             </button>
@@ -247,17 +259,15 @@ export default function CajaPage() {
         <div className="grid grid-cols-2 bg-slate-200/70 p-1 rounded-xl gap-1">
           <button
             onClick={() => setViewTab('ganancias')}
-            className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-              viewTab === 'ganancias' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
-            }`}
+            className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${viewTab === 'ganancias' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
+              }`}
           >
             Ganancia por Venta ({salesWithProfit.length})
           </button>
           <button
             onClick={() => setViewTab('cobros')}
-            className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-              viewTab === 'cobros' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
-            }`}
+            className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${viewTab === 'cobros' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
+              }`}
           >
             Cobros Recibidos ({filteredPayments.length})
           </button>
@@ -282,9 +292,8 @@ export default function CajaPage() {
                       </p>
                     </div>
                     <span
-                      className={`font-bold px-2 py-0.5 rounded-full ${
-                        s.profit >= 0 ? 'bg-indigo-50 text-indigo-700' : 'bg-rose-50 text-rose-700'
-                      }`}
+                      className={`font-bold px-2 py-0.5 rounded-full ${s.profit >= 0 ? 'bg-indigo-50 text-indigo-700' : 'bg-rose-50 text-rose-700'
+                        }`}
                     >
                       Ganancia: {formatMoney(s.profit)}
                     </span>

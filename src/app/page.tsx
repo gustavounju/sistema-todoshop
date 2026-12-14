@@ -18,21 +18,24 @@ interface PendingRow {
   isThisWeek: boolean;
 }
 
+function getDateBounds() {
+  const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
+  const weekDate = new Date(now);
+  weekDate.setDate(weekDate.getDate() + 7);
+  const weekStr = weekDate.toISOString().slice(0, 10);
+  return { todayStr, weekStr };
+}
+
 export default function CobrosPage() {
   const [sales, setSales] = useState<Sale[]>([]);
   const [activeReservationsCount, setActiveReservationsCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [todayStr, setTodayStr] = useState('');
-  const [weekStr, setWeekStr] = useState('');
-
-  useEffect(() => {
-    const now = new Date();
-    setTodayStr(now.toISOString().slice(0, 10));
-    const weekDate = new Date(now);
-    weekDate.setDate(weekDate.getDate() + 7);
-    setWeekStr(weekDate.toISOString().slice(0, 10));
-  }, []);
+  const [dateBounds, setDateBounds] = useState<{ todayStr: string; weekStr: string }>({
+    todayStr: '',
+    weekStr: '',
+  });
 
   // Modal de cobro
   const [payingRow, setPayingRow] = useState<PendingRow | null>(null);
@@ -42,8 +45,6 @@ export default function CobrosPage() {
   const [savingPay, setSavingPay] = useState(false);
 
   const loadData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
     const supabase = createClient();
 
     const [salesRes, resCount] = await Promise.all([
@@ -58,17 +59,45 @@ export default function CobrosPage() {
     if (salesRes.error) {
       setError(salesRes.error.message);
     } else {
+      setError(null);
       setSales((salesRes.data as Sale[]) ?? []);
     }
+    setDateBounds(getDateBounds());
     setActiveReservationsCount(resCount.count ?? 0);
     setLoading(false);
   }, []);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let active = true;
+    const supabase = createClient();
+
+    Promise.all([
+      supabase
+        .from('sales')
+        .select('*, customer:customers(*), installments(*)')
+        .in('status', ['pendiente', 'parcial'])
+        .order('sale_date', { ascending: false }),
+      supabase.from('reservations').select('id', { count: 'exact', head: true }).eq('status', 'activa'),
+    ]).then(([salesRes, resCount]) => {
+      if (!active) return;
+      if (salesRes.error) {
+        setError(salesRes.error.message);
+      } else {
+        setError(null);
+        setSales((salesRes.data as Sale[]) ?? []);
+      }
+      setDateBounds(getDateBounds());
+      setActiveReservationsCount(resCount.count ?? 0);
+      setLoading(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const { rows, totalReceivable, overdueTotal, weekTotal } = useMemo(() => {
+    const { todayStr, weekStr } = dateBounds;
     const list: PendingRow[] = [];
     let totalRec = 0;
     let overdue = 0;
@@ -120,7 +149,7 @@ export default function CobrosPage() {
 
     list.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
     return { rows: list, totalReceivable: totalRec, overdueTotal: overdue, weekTotal: week };
-  }, [sales, todayStr, weekStr]);
+  }, [sales, dateBounds]);
 
   function openPayModal(row: PendingRow) {
     setPayingRow(row);
@@ -151,7 +180,7 @@ export default function CobrosPage() {
       return;
     }
     setPayingRow(null);
-    loadData();
+    await loadData();
   }
 
   return (
@@ -232,13 +261,12 @@ export default function CobrosPage() {
                 return (
                   <div
                     key={`${row.sale.id}-${row.installment?.id ?? 'sale'}`}
-                    className={`bg-white rounded-xl border p-3.5 shadow-xs ${
-                      row.isOverdue
+                    className={`bg-white rounded-xl border p-3.5 shadow-xs ${row.isOverdue
                         ? 'border-rose-300 bg-rose-50/30'
                         : row.isThisWeek
-                        ? 'border-amber-300'
-                        : 'border-slate-200'
-                    }`}
+                          ? 'border-amber-300'
+                          : 'border-slate-200'
+                      }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
