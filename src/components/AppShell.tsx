@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { BellRing, LogOut, Package, ShoppingBag, Users } from 'lucide-react';
+import { BellRing, LogOut, Package, ShoppingBag, TrendingUp, Users } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 
 const NAV_ITEMS = [
@@ -10,6 +10,7 @@ const NAV_ITEMS = [
   { href: '/vender', label: 'Vender', icon: ShoppingBag },
   { href: '/stock', label: 'Stock', icon: Package },
   { href: '/clientes', label: 'Clientes', icon: Users },
+  { href: '/caja', label: 'Caja', icon: TrendingUp },
 ];
 
 export function AppShell({
@@ -71,7 +72,7 @@ export function AppShell({
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-4 py-4">{children}</main>
 
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-4 h-16 shadow-lg">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-5 h-16 shadow-lg">
         {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
           const active = pathname === href;
           return (
