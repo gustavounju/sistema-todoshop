@@ -37,7 +37,7 @@ export function AppShell({
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="bg-white px-2.5 py-1 rounded-lg shadow-xs flex items-center shrink-0"
+              className="bg-black px-2.5 py-1 rounded-lg shadow-xs flex items-center shrink-0"
               aria-label="TodoShop Inicio"
             >
               <img src="/logo.png" alt="TodoShop" className="h-6 w-auto object-contain" />
