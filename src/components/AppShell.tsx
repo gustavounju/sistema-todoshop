@@ -34,9 +34,13 @@ export function AppShell({
     <div className="min-h-screen flex flex-col bg-slate-50 pb-20 md:pb-6">
       <header className="sticky top-0 z-30 bg-indigo-600 text-white shadow-sm">
         <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <Link href="/" className="font-bold text-lg tracking-tight">
-              TodoShop
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="bg-white px-2.5 py-1 rounded-lg shadow-xs flex items-center shrink-0"
+              aria-label="TodoShop Inicio"
+            >
+              <img src="/logo.png" alt="TodoShop" className="h-6 w-auto object-contain" />
             </Link>
             <span className="text-indigo-200 text-sm hidden sm:inline">| {title}</span>
           </div>

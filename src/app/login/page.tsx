@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Lock } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 
 export default function LoginPage() {
@@ -37,10 +36,7 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-slate-100 px-4">
       <div className="w-full max-w-sm bg-white rounded-2xl shadow-md border border-slate-200 p-6">
         <div className="flex flex-col items-center text-center mb-6">
-          <div className="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center mb-3">
-            <Lock className="w-6 h-6" />
-          </div>
-          <h1 className="text-xl font-bold text-slate-900">TodoShop</h1>
+          <img src="/logo.png" alt="TodoShop" className="h-11 w-auto object-contain mb-3" />
           <p className="text-sm text-slate-500">Acceso privado de gestión</p>
         </div>
 
