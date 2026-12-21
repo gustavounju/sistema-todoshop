@@ -26,7 +26,7 @@ interface PendingSaleItem {
   dueDate: string;
   nextDueAmount: number;
   saleBalance: number;
-  lastPaymentDate: string | null;
+  lastPayment: { amount: number; date: string } | null;
   isOverdue: boolean;
   isThisWeek: boolean;
 }
@@ -143,8 +143,13 @@ export default function CobrosPage() {
       const salePaymentsSorted = [...(sale.payments ?? [])].sort((a, b) =>
         b.paid_at.localeCompare(a.paid_at)
       );
-      const lastPaymentDate =
-        salePaymentsSorted.length > 0 ? salePaymentsSorted[0].paid_at.slice(0, 10) : null;
+      const lastPayment =
+        salePaymentsSorted.length > 0
+          ? {
+              amount: Number(salePaymentsSorted[0].amount),
+              date: salePaymentsSorted[0].paid_at.slice(0, 10),
+            }
+          : null;
 
       let item: PendingSaleItem;
       if (pendingInsts.length > 0) {
@@ -162,7 +167,7 @@ export default function CobrosPage() {
           dueDate: nextInst.due_date,
           nextDueAmount: instRem,
           saleBalance: saleRemaining,
-          lastPaymentDate,
+          lastPayment,
           isOverdue,
           isThisWeek,
         };
@@ -175,7 +180,7 @@ export default function CobrosPage() {
           dueDate: saleDateStr,
           nextDueAmount: saleRemaining,
           saleBalance: saleRemaining,
-          lastPaymentDate,
+          lastPayment,
           isOverdue,
           isThisWeek: false,
         };
@@ -432,21 +437,23 @@ export default function CobrosPage() {
 
                         {!isMultiple ? (
                           <>
-                            <p className="text-xs text-slate-500 mt-0.5">
+                            <p className="text-xs text-slate-600 mt-0.5">
                               {firstItem.installment
-                                ? `Cuota #${firstItem.installment.installment_number} · Vence: ${firstItem.dueDate}`
-                                : `Fiado sin inicial · Fecha: ${firstItem.dueDate}`}
+                                ? `Cuota #${firstItem.installment.installment_number} · Vence el ${firstItem.dueDate}`
+                                : `Fiado sin entrega inicial · Fecha: ${firstItem.dueDate}`}
                             </p>
-                            <p className="text-xs text-slate-500">
-                              Saldo total venta: {formatMoney(firstItem.saleBalance)} de{' '}
-                              {formatMoney(firstItem.sale.total_amount)}
-                              {firstItem.lastPaymentDate && (
-                                <span className="text-emerald-700 font-medium">
-                                  {' '}
-                                  · Último pago: {firstItem.lastPaymentDate}
-                                </span>
-                              )}
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              Total compra: {formatMoney(firstItem.sale.total_amount)} ·{' '}
+                              {Number(firstItem.sale.paid_amount) > 0
+                                ? `Pagado: ${formatMoney(firstItem.sale.paid_amount)}`
+                                : 'Sin pagos registrados'}
                             </p>
+                            {firstItem.lastPayment && (
+                              <p className="text-xs text-emerald-700 font-medium mt-0.5">
+                                Último pago: {formatMoney(firstItem.lastPayment.amount)} el{' '}
+                                {firstItem.lastPayment.date}
+                              </p>
+                            )}
                           </>
                         ) : (
                           <p className="text-xs text-slate-500 mt-0.5">
@@ -456,12 +463,15 @@ export default function CobrosPage() {
                       </div>
 
                       <div className="text-right shrink-0">
+                        <p className="text-[11px] text-slate-500">
+                          {isMultiple ? 'Deuda total' : 'Falta cobrar'}
+                        </p>
                         <p className="text-base font-bold text-slate-900">
                           {formatMoney(group.totalDebt)}
                         </p>
                         {!isMultiple && firstItem.nextDueAmount < firstItem.saleBalance && (
                           <p className="text-[11px] text-slate-500">
-                            Cuota: {formatMoney(firstItem.nextDueAmount)}
+                            Próx. cuota: {formatMoney(firstItem.nextDueAmount)}
                           </p>
                         )}
                       </div>
@@ -472,13 +482,13 @@ export default function CobrosPage() {
                         {group.items.map((item) => (
                           <div
                             key={item.sale.id}
-                            className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs"
+                            className="px-2.5 py-2 flex items-center justify-between gap-2 text-xs"
                           >
-                            <div className="min-w-0">
-                              <p className="text-slate-700 truncate">
+                            <div className="min-w-0 space-y-0.5">
+                              <p className="text-slate-800 font-medium truncate">
                                 {item.installment
-                                  ? `Cuota #${item.installment.installment_number} · Vence: ${item.dueDate}`
-                                  : `Fiado sin inicial · Fecha: ${item.dueDate}`}
+                                  ? `Cuota #${item.installment.installment_number} · Vence el ${item.dueDate}`
+                                  : `Fiado sin entrega inicial · Fecha: ${item.dueDate}`}
                                 {item.isOverdue && (
                                   <span className="ml-1.5 text-[10px] font-semibold text-rose-700">
                                     (Vencido)
@@ -486,19 +496,24 @@ export default function CobrosPage() {
                                 )}
                               </p>
                               <p className="text-[11px] text-slate-500">
-                                Saldo venta: {formatMoney(item.saleBalance)} de{' '}
-                                {formatMoney(item.sale.total_amount)}
-                                {item.lastPaymentDate && (
-                                  <span className="text-emerald-700 font-medium">
-                                    {' '}
-                                    · Último pago: {item.lastPaymentDate}
-                                  </span>
-                                )}
+                                Total compra: {formatMoney(item.sale.total_amount)} ·{' '}
+                                {Number(item.sale.paid_amount) > 0
+                                  ? `Pagado: ${formatMoney(item.sale.paid_amount)}`
+                                  : 'Sin pagos registrados'}
                               </p>
+                              {item.lastPayment && (
+                                <p className="text-[11px] text-emerald-700 font-medium">
+                                  Último pago: {formatMoney(item.lastPayment.amount)} el{' '}
+                                  {item.lastPayment.date}
+                                </p>
+                              )}
                             </div>
-                            <span className="font-semibold text-slate-800 shrink-0">
-                              {formatMoney(item.saleBalance)}
-                            </span>
+                            <div className="text-right shrink-0">
+                              <p className="text-[10px] text-slate-400">Falta</p>
+                              <span className="font-semibold text-slate-900">
+                                {formatMoney(item.saleBalance)}
+                              </span>
+                            </div>
                           </div>
                         ))}
                       </div>
