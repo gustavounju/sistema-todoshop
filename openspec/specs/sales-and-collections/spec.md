@@ -85,3 +85,4 @@ Una venta puede incluir productos individuales, combos o una mezcla de ambos.
   1. Aplicar el pago **automáticamente** imputando primero las deudas con vencimiento más próximo (con accesos rápidos para la próxima cuota o el total unificado).
   2. O elegir una **venta puntual** a la cual imputar el pago.
 - **INV-COL-01:** En el cobro unificado, el monto ingresado no puede superar la deuda total pendiente del cliente, y cada imputación individual debe respetar `INV-PAY-01`.
+- **REQ-COL-05 (Historial de pagos por registro):** Cada tarjeta de recordatorio de cobro debe incluir un botón **Historial** que abra un modal con el detalle cronológico (del más reciente al más antiguo) de todos los pagos registrados para las ventas pendientes de ese cliente: fecha, monto, medio de pago, nota (si existe) y referencia a la venta asociada, junto con el resumen de total pagado y saldo pendiente. Si aún no hay pagos registrados, debe mostrarse un estado vacío claro.

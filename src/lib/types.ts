@@ -91,6 +91,16 @@ export interface SaleItem {
   combo?: { name: string } | null;
 }
 
+export interface Payment {
+  id: string;
+  sale_id: string;
+  installment_id: string | null;
+  amount: number;
+  payment_method: PaymentMethod;
+  paid_at: string;
+  notes: string | null;
+}
+
 export interface Sale {
   id: string;
   customer_id: string;
@@ -104,6 +114,7 @@ export interface Sale {
   customer?: Customer;
   sale_items?: SaleItem[];
   installments?: Installment[];
+  payments?: Payment[];
 }
 
 export function formatMoney(value: number): string {
