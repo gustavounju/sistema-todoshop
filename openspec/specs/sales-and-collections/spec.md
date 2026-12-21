@@ -51,8 +51,8 @@ Una venta puede incluir productos individuales, combos o una mezcla de ambos.
 - **REQ-SAL-03 (Descuento de stock):** Al confirmar una venta directa, se descuenta `stock_physical` de los productos (y de los componentes si es combo) de forma atómica.
 - **REQ-SAL-04 (Modalidades de pago):**
   1. `contado`: Se registra un pago por el `total_amount`. La venta nace `pagada` (`balance_due = 0`).
-  2. `inicial_y_cuotas` (típico presencial): Se registra un pago inicial (`initial_payment > 0`) y el saldo restante (`total_amount - initial_payment`) se divide en `N` cuotas (`Installment`) con sus fechas de vencimiento.
-  3. `fiado_sin_inicial` (sin pago inicial): `paid_amount = 0`, `balance_due = total_amount`. Se genera al menos 1 compromiso de cobro (`Installment` o fecha de cobro) para que aparezca en los recordatorios.
+  2. `inicial_y_cuotas` (típico presencial): Se registra un pago inicial (`initial_payment > 0`) y el saldo restante (`total_amount - initial_payment`) se divide en `N` cuotas (`Installment`, por defecto `2`) con sus fechas de vencimiento.
+  3. `fiado_sin_inicial` (sin pago inicial): `paid_amount = 0`, `balance_due = total_amount`. Arranca por defecto en **1 cuota** (un solo compromiso de pago por el total), editable si el cliente pacta varias cuotas.
 
 ---
 
@@ -87,3 +87,5 @@ Una venta puede incluir productos individuales, combos o una mezcla de ambos.
   2. O elegir una **venta puntual** a la cual imputar el pago.
 - **INV-COL-01:** En el cobro unificado, el monto ingresado no puede superar la deuda total pendiente del cliente, y cada imputación individual debe respetar `INV-PAY-01`.
 - **REQ-COL-05 (Historial de pagos por registro):** Cada tarjeta de recordatorio de cobro debe incluir un botón **Historial** que abra un modal con el detalle cronológico (del más reciente al más antiguo) de todos los pagos registrados para las ventas pendientes de ese cliente: fecha, monto, medio de pago, nota (si existe) y referencia a la venta asociada, junto con el resumen de total pagado y saldo pendiente. Si aún no hay pagos registrados, debe mostrarse un estado vacío claro.
+- **REQ-COL-06 (Edición de cuotas y vencimiento en ventas pendientes):** Desde cada tarjeta de recordatorio se debe poder editar el plan de cuotas pendientes de una venta (cantidad de cuotas y próxima fecha de vencimiento) para corregir acuerdos o reprogramar cobros, sin modificar el total de la venta ni los pagos ya registrados.
+- **INV-COL-02:** Al reprogramar cuotas pendientes de una venta, se conservan intactas las cuotas ya pagadas (`status = 'pagada'`) y la suma de las nuevas cuotas pendientes debe ser exactamente igual al saldo restante (`balance_due`) de la venta.

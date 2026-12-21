@@ -545,7 +545,10 @@ export default function VenderPage() {
             </button>
             <button
               type="button"
-              onClick={() => setPaymentMode('inicial_y_cuotas')}
+              onClick={() => {
+                setPaymentMode('inicial_y_cuotas');
+                setInstallmentCount(2);
+              }}
               className={`py-2 px-3 rounded-xl text-xs font-semibold border cursor-pointer ${paymentMode === 'inicial_y_cuotas'
                   ? 'bg-amber-500 text-white border-amber-500'
                   : 'bg-slate-50 text-slate-700 border-slate-300'
@@ -555,7 +558,10 @@ export default function VenderPage() {
             </button>
             <button
               type="button"
-              onClick={() => setPaymentMode('fiado_sin_inicial')}
+              onClick={() => {
+                setPaymentMode('fiado_sin_inicial');
+                setInstallmentCount(1);
+              }}
               className={`py-2 px-3 rounded-xl text-xs font-semibold border cursor-pointer ${paymentMode === 'fiado_sin_inicial'
                   ? 'bg-rose-600 text-white border-rose-600'
                   : 'bg-slate-50 text-slate-700 border-slate-300'

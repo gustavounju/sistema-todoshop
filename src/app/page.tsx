@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, CalendarClock, CheckCircle2, History, MessageCircle, Plus, Wallet, X } from 'lucide-react';
+import { AlertCircle, CalendarClock, CheckCircle2, History, MessageCircle, Pencil, Plus, Wallet, X } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { createClient } from '@/lib/supabase/client';
 import { buildWhatsappUrl, formatMoney, Installment, Payment, PaymentMethod, Sale } from '@/lib/types';
@@ -66,6 +66,13 @@ export default function CobrosPage() {
   // Modal de cobro unificado por cliente
   const [payingGroup, setPayingGroup] = useState<CustomerDebtGroup | null>(null);
   const [historyGroup, setHistoryGroup] = useState<CustomerDebtGroup | null>(null);
+  const [editingPlan, setEditingPlan] = useState<{
+    customerName: string;
+    item: PendingSaleItem;
+  } | null>(null);
+  const [editInstCount, setEditInstCount] = useState('1');
+  const [editFirstDueDate, setEditFirstDueDate] = useState('');
+  const [savingPlan, setSavingPlan] = useState(false);
   const [targetSaleId, setTargetSaleId] = useState<string>('auto');
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState<PaymentMethod>('efectivo');
@@ -232,6 +239,84 @@ export default function CobrosPage() {
     groupedList.sort((a, b) => a.earliestDueDate.localeCompare(b.earliestDueDate));
     return { groups: groupedList, totalReceivable: totalRec, overdueTotal: overdue, weekTotal: week };
   }, [sales, dateBounds]);
+
+  function openEditPlanModal(customerName: string, item: PendingSaleItem) {
+    const unpaidCount = (item.sale.installments ?? []).filter((i) => i.status !== 'pagada').length;
+    setEditingPlan({ customerName, item });
+    setEditInstCount(String(Math.max(1, unpaidCount || 1)));
+    setEditFirstDueDate(item.dueDate);
+  }
+
+  function getEditPlanPreview(): { number: number; due_date: string; amount_due: number }[] {
+    if (!editingPlan || !editFirstDueDate) return [];
+    const balance = editingPlan.item.saleBalance;
+    const count = Math.min(24, Math.max(1, parseInt(editInstCount, 10) || 1));
+    const baseAmount = Math.floor((balance / count) * 100) / 100;
+    const result: { number: number; due_date: string; amount_due: number }[] = [];
+    const paidCount = (editingPlan.item.sale.installments ?? []).filter(
+      (i) => i.status === 'pagada'
+    ).length;
+
+    for (let i = 0; i < count; i++) {
+      const d = new Date(`${editFirstDueDate}T12:00:00`);
+      if (Number.isNaN(d.getTime())) return [];
+      d.setMonth(d.getMonth() + i);
+      const amount =
+        i === count - 1
+          ? Math.round((balance - baseAmount * (count - 1)) * 100) / 100
+          : baseAmount;
+      result.push({
+        number: paidCount + i + 1,
+        due_date: d.toISOString().slice(0, 10),
+        amount_due: amount,
+      });
+    }
+    return result;
+  }
+
+  const editPlanPreview = getEditPlanPreview();
+
+  async function handleSaveEditPlan(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingPlan || editPlanPreview.length === 0) return;
+
+    setSavingPlan(true);
+    const supabase = createClient();
+    const saleId = editingPlan.item.sale.id;
+
+    const { error: delError } = await supabase
+      .from('installments')
+      .delete()
+      .eq('sale_id', saleId)
+      .neq('status', 'pagada');
+
+    if (delError) {
+      setSavingPlan(false);
+      alert(delError.message);
+      return;
+    }
+
+    const { error: insError } = await supabase.from('installments').insert(
+      editPlanPreview.map((inst) => ({
+        sale_id: saleId,
+        installment_number: inst.number,
+        due_date: inst.due_date,
+        amount_due: inst.amount_due,
+        amount_paid: 0,
+        status: 'pendiente',
+      }))
+    );
+
+    setSavingPlan(false);
+    if (insError) {
+      alert(insError.message);
+      await loadData();
+      return;
+    }
+
+    setEditingPlan(null);
+    await loadData();
+  }
 
   function openPayModal(group: CustomerDebtGroup) {
     setPayingGroup(group);
@@ -508,25 +593,47 @@ export default function CobrosPage() {
                                 </p>
                               )}
                             </div>
-                            <div className="text-right shrink-0">
-                              <p className="text-[10px] text-slate-400">Falta</p>
-                              <span className="font-semibold text-slate-900">
-                                {formatMoney(item.saleBalance)}
-                              </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <div className="text-right">
+                                <p className="text-[10px] text-slate-400">Falta</p>
+                                <span className="font-semibold text-slate-900">
+                                  {formatMoney(item.saleBalance)}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => openEditPlanModal(group.customerName, item)}
+                                title="Editar cuotas y vencimiento"
+                                aria-label="Editar cuotas y vencimiento"
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           </div>
                         ))}
                       </div>
                     )}
 
-                    <div className="mt-3 flex items-center gap-2">
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
                       <button
                         onClick={() => openPayModal(group)}
-                        className="flex-1 flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold py-2 px-3 rounded-lg transition cursor-pointer"
+                        className="flex-1 min-w-[140px] flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold py-2 px-3 rounded-lg transition cursor-pointer"
                       >
                         <Wallet className="w-3.5 h-3.5" />
                         Registrar cobro
                       </button>
+
+                      {!isMultiple && (
+                        <button
+                          type="button"
+                          onClick={() => openEditPlanModal(group.customerName, firstItem)}
+                          className="flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold py-2 px-3 rounded-lg transition cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Editar cuotas
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -556,6 +663,102 @@ export default function CobrosPage() {
           )}
         </section>
       </div>
+
+      {/* Modal de edición de cuotas y vencimiento */}
+      {editingPlan && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 shadow-xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Editar cuotas — {editingPlan.customerName}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Saldo pendiente a reprogramar:{' '}
+                  <strong className="text-slate-800">
+                    {formatMoney(editingPlan.item.saleBalance)}
+                  </strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingPlan(null)}
+                aria-label="Cerrar edición de cuotas"
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditPlan} className="mt-4 space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Cantidad de cuotas
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="24"
+                    required
+                    value={editInstCount}
+                    onChange={(e) => setEditInstCount(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Próximo vencimiento
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={editFirstDueDate}
+                    onChange={(e) => setEditFirstDueDate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {editPlanPreview.length > 0 && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1 max-h-40 overflow-y-auto">
+                  <p className="text-[11px] font-semibold text-slate-600">
+                    Así quedarían las cuotas pendientes:
+                  </p>
+                  {editPlanPreview.map((inst) => (
+                    <div
+                      key={inst.number}
+                      className="flex justify-between text-xs text-slate-700"
+                    >
+                      <span>
+                        Cuota #{inst.number} · Vence el {inst.due_date}
+                      </span>
+                      <span className="font-semibold">{formatMoney(inst.amount_due)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingPlan(null)}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPlan || editPlanPreview.length === 0}
+                  className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
+                >
+                  {savingPlan ? 'Guardando...' : 'Guardar cuotas'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Modal de historial de pagos */}
       {historyGroup && (
