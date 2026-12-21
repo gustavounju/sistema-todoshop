@@ -26,6 +26,7 @@ interface PendingSaleItem {
   dueDate: string;
   nextDueAmount: number;
   saleBalance: number;
+  lastPaymentDate: string | null;
   isOverdue: boolean;
   isThisWeek: boolean;
 }
@@ -139,6 +140,12 @@ export default function CobrosPage() {
         .filter((i) => i.status !== 'pagada')
         .sort((a, b) => a.due_date.localeCompare(b.due_date));
 
+      const salePaymentsSorted = [...(sale.payments ?? [])].sort((a, b) =>
+        b.paid_at.localeCompare(a.paid_at)
+      );
+      const lastPaymentDate =
+        salePaymentsSorted.length > 0 ? salePaymentsSorted[0].paid_at.slice(0, 10) : null;
+
       let item: PendingSaleItem;
       if (pendingInsts.length > 0) {
         const nextInst = pendingInsts[0];
@@ -155,6 +162,7 @@ export default function CobrosPage() {
           dueDate: nextInst.due_date,
           nextDueAmount: instRem,
           saleBalance: saleRemaining,
+          lastPaymentDate,
           isOverdue,
           isThisWeek,
         };
@@ -167,6 +175,7 @@ export default function CobrosPage() {
           dueDate: saleDateStr,
           nextDueAmount: saleRemaining,
           saleBalance: saleRemaining,
+          lastPaymentDate,
           isOverdue,
           isThisWeek: false,
         };
@@ -431,6 +440,12 @@ export default function CobrosPage() {
                             <p className="text-xs text-slate-500">
                               Saldo total venta: {formatMoney(firstItem.saleBalance)} de{' '}
                               {formatMoney(firstItem.sale.total_amount)}
+                              {firstItem.lastPaymentDate && (
+                                <span className="text-emerald-700 font-medium">
+                                  {' '}
+                                  · Último pago: {firstItem.lastPaymentDate}
+                                </span>
+                              )}
                             </p>
                           </>
                         ) : (
@@ -473,6 +488,12 @@ export default function CobrosPage() {
                               <p className="text-[11px] text-slate-500">
                                 Saldo venta: {formatMoney(item.saleBalance)} de{' '}
                                 {formatMoney(item.sale.total_amount)}
+                                {item.lastPaymentDate && (
+                                  <span className="text-emerald-700 font-medium">
+                                    {' '}
+                                    · Último pago: {item.lastPaymentDate}
+                                  </span>
+                                )}
                               </p>
                             </div>
                             <span className="font-semibold text-slate-800 shrink-0">

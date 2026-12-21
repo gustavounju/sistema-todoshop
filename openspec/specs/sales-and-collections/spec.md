@@ -81,6 +81,7 @@ Una venta puede incluir productos individuales, combos o una mezcla de ambos.
   - Muestra la **deuda total unificada** (`sum(balance_due)`) y se ordena por el vencimiento más próximo del cliente.
   - Si alguna de sus deudas está vencida, la tarjeta se marca como `Vencido`; si no, y alguna vence dentro de los próximos 7 días, se marca como `Esta semana`.
   - Cuando el cliente posee más de una venta pendiente, la tarjeta muestra un desglose con el vencimiento y saldo de cada venta y genera un mensaje de WhatsApp unificado con el saldo total.
+  - Si una venta tiene al menos un pago registrado, se muestra visiblemente en la tarjeta la fecha del último pago realizado (`Último pago: YYYY-MM-DD`).
 - **REQ-COL-04 (Cobro unificado por cliente):** Desde el modal de cobro de un cliente con múltiples ventas pendientes se debe poder:
   1. Aplicar el pago **automáticamente** imputando primero las deudas con vencimiento más próximo (con accesos rápidos para la próxima cuota o el total unificado).
   2. O elegir una **venta puntual** a la cual imputar el pago.
