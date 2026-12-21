@@ -9,6 +9,10 @@ Toda venta o reserva debe identificar a quién se le vendió.
 - `phone`: string (opcional pero recomendado, ej. WhatsApp para recordatorios)
 - `notes`: string (opcional, ej. referencia de trabajo/barrio)
 
+### Requisitos e Invariantes de Clientes
+- **REQ-CUS-01 (ABM de clientes):** Se debe poder crear, buscar, editar (`name`, `phone`, `notes`) y eliminar clientes desde la sección de Clientes.
+- **INV-CUS-01 (Integridad al eliminar):** No se puede eliminar un cliente que tenga ventas o reservas asociadas (`ON DELETE RESTRICT`). La UI debe solicitar confirmación previa y mostrar un mensaje descriptivo si el cliente tiene historial asociado.
+
 ---
 
 ## 2. Ventas (`Sale`)
@@ -73,3 +77,11 @@ Una venta puede incluir productos individuales, combos o una mezcla de ambos.
 - **REQ-COL-02 (Acción rápida):** Desde cada tarjeta de cobro pendiente se debe poder:
   1. Registrar el cobro en 1-2 toques.
   2. Abrir WhatsApp (`wa.me/...`) con un mensaje prearmado amable recordando el saldo/cuota (si el cliente tiene teléfono cargado).
+- **REQ-COL-03 (Unificación de deudas por cliente):** Todas las ventas pendientes o parciales (`balance_due > 0`) de un mismo `customer_id` deben agruparse en una **única tarjeta por persona** en el panel de recordatorios:
+  - Muestra la **deuda total unificada** (`sum(balance_due)`) y se ordena por el vencimiento más próximo del cliente.
+  - Si alguna de sus deudas está vencida, la tarjeta se marca como `Vencido`; si no, y alguna vence dentro de los próximos 7 días, se marca como `Esta semana`.
+  - Cuando el cliente posee más de una venta pendiente, la tarjeta muestra un desglose con el vencimiento y saldo de cada venta y genera un mensaje de WhatsApp unificado con el saldo total.
+- **REQ-COL-04 (Cobro unificado por cliente):** Desde el modal de cobro de un cliente con múltiples ventas pendientes se debe poder:
+  1. Aplicar el pago **automáticamente** imputando primero las deudas con vencimiento más próximo (con accesos rápidos para la próxima cuota o el total unificado).
+  2. O elegir una **venta puntual** a la cual imputar el pago.
+- **INV-COL-01:** En el cobro unificado, el monto ingresado no puede superar la deuda total pendiente del cliente, y cada imputación individual debe respetar `INV-PAY-01`.

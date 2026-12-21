@@ -7,13 +7,23 @@ import { AppShell } from '@/components/AppShell';
 import { createClient } from '@/lib/supabase/client';
 import { buildWhatsappUrl, formatMoney, Installment, PaymentMethod, Sale } from '@/lib/types';
 
-interface PendingRow {
+interface PendingSaleItem {
   sale: Sale;
   installment?: Installment;
+  dueDate: string;
+  nextDueAmount: number;
+  saleBalance: number;
+  isOverdue: boolean;
+  isThisWeek: boolean;
+}
+
+interface CustomerDebtGroup {
+  customerId: string;
   customerName: string;
   customerPhone: string | null;
-  dueDate: string;
-  pendingAmount: number;
+  items: PendingSaleItem[];
+  totalDebt: number;
+  earliestDueDate: string;
   isOverdue: boolean;
   isThisWeek: boolean;
 }
@@ -37,8 +47,9 @@ export default function CobrosPage() {
     weekStr: '',
   });
 
-  // Modal de cobro
-  const [payingRow, setPayingRow] = useState<PendingRow | null>(null);
+  // Modal de cobro unificado por cliente
+  const [payingGroup, setPayingGroup] = useState<CustomerDebtGroup | null>(null);
+  const [targetSaleId, setTargetSaleId] = useState<string>('auto');
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState<PaymentMethod>('efectivo');
   const [payNotes, setPayNotes] = useState('');
@@ -96,9 +107,9 @@ export default function CobrosPage() {
     };
   }, []);
 
-  const { rows, totalReceivable, overdueTotal, weekTotal } = useMemo(() => {
+  const { groups, totalReceivable, overdueTotal, weekTotal } = useMemo(() => {
     const { todayStr, weekStr } = dateBounds;
-    const list: PendingRow[] = [];
+    const byCustomer = new Map<string, CustomerDebtGroup>();
     let totalRec = 0;
     let overdue = 0;
     let week = 0;
@@ -112,6 +123,7 @@ export default function CobrosPage() {
         .filter((i) => i.status !== 'pagada')
         .sort((a, b) => a.due_date.localeCompare(b.due_date));
 
+      let item: PendingSaleItem;
       if (pendingInsts.length > 0) {
         const nextInst = pendingInsts[0];
         const instRem = Math.max(0, Number(nextInst.amount_due) - Number(nextInst.amount_paid));
@@ -121,65 +133,149 @@ export default function CobrosPage() {
         if (isOverdue) overdue += instRem;
         if (isThisWeek) week += instRem;
 
-        list.push({
+        item = {
           sale,
           installment: nextInst,
-          customerName: sale.customer?.name ?? 'Cliente',
-          customerPhone: sale.customer?.phone ?? null,
           dueDate: nextInst.due_date,
-          pendingAmount: instRem,
+          nextDueAmount: instRem,
+          saleBalance: saleRemaining,
           isOverdue,
           isThisWeek,
-        });
+        };
       } else {
         const saleDateStr = sale.sale_date.slice(0, 10);
         const isOverdue = Boolean(todayStr) && saleDateStr < todayStr;
         if (isOverdue) overdue += saleRemaining;
-        list.push({
+        item = {
           sale,
-          customerName: sale.customer?.name ?? 'Cliente',
-          customerPhone: sale.customer?.phone ?? null,
           dueDate: saleDateStr,
-          pendingAmount: saleRemaining,
+          nextDueAmount: saleRemaining,
+          saleBalance: saleRemaining,
           isOverdue,
           isThisWeek: false,
+        };
+      }
+
+      const existing = byCustomer.get(sale.customer_id);
+      if (existing) {
+        existing.items.push(item);
+        existing.totalDebt += saleRemaining;
+        if (item.dueDate < existing.earliestDueDate) {
+          existing.earliestDueDate = item.dueDate;
+        }
+        if (item.isOverdue) existing.isOverdue = true;
+        if (item.isThisWeek) existing.isThisWeek = true;
+      } else {
+        byCustomer.set(sale.customer_id, {
+          customerId: sale.customer_id,
+          customerName: sale.customer?.name ?? 'Cliente',
+          customerPhone: sale.customer?.phone ?? null,
+          items: [item],
+          totalDebt: saleRemaining,
+          earliestDueDate: item.dueDate,
+          isOverdue: item.isOverdue,
+          isThisWeek: item.isThisWeek,
         });
       }
     }
 
-    list.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-    return { rows: list, totalReceivable: totalRec, overdueTotal: overdue, weekTotal: week };
+    const groupedList = Array.from(byCustomer.values()).map((g) => {
+      g.items.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+      return {
+        ...g,
+        isThisWeek: !g.isOverdue && g.isThisWeek,
+      };
+    });
+
+    groupedList.sort((a, b) => a.earliestDueDate.localeCompare(b.earliestDueDate));
+    return { groups: groupedList, totalReceivable: totalRec, overdueTotal: overdue, weekTotal: week };
   }, [sales, dateBounds]);
 
-  function openPayModal(row: PendingRow) {
-    setPayingRow(row);
-    setPayAmount(String(row.pendingAmount));
+  function openPayModal(group: CustomerDebtGroup) {
+    setPayingGroup(group);
+    setTargetSaleId('auto');
+    const defaultAmount =
+      group.items.length === 1 ? group.items[0].nextDueAmount : group.totalDebt;
+    setPayAmount(String(defaultAmount));
     setPayMethod('efectivo');
     setPayNotes('');
   }
 
+  function handleTargetSaleChange(nextTarget: string) {
+    setTargetSaleId(nextTarget);
+    if (!payingGroup) return;
+    if (nextTarget === 'auto') {
+      setPayAmount(String(payingGroup.totalDebt));
+    } else {
+      const found = payingGroup.items.find((i) => i.sale.id === nextTarget);
+      if (found) {
+        setPayAmount(String(found.nextDueAmount));
+      }
+    }
+  }
+
+  const maxPayableAmount = useMemo(() => {
+    if (!payingGroup) return 0;
+    if (targetSaleId === 'auto') return payingGroup.totalDebt;
+    const found = payingGroup.items.find((i) => i.sale.id === targetSaleId);
+    return found ? found.saleBalance : payingGroup.totalDebt;
+  }, [payingGroup, targetSaleId]);
+
   async function handleConfirmPay(e: React.FormEvent) {
     e.preventDefault();
-    if (!payingRow) return;
+    if (!payingGroup) return;
     const amount = Number(payAmount);
     if (!amount || amount <= 0) return;
 
     setSavingPay(true);
     const supabase = createClient();
-    const { error: rpcError } = await supabase.rpc('register_payment', {
-      p_sale_id: payingRow.sale.id,
-      p_amount: amount,
-      p_payment_method: payMethod,
-      p_installment_id: payingRow.installment?.id ?? null,
-      p_notes: payNotes.trim() || null,
-    });
 
-    setSavingPay(false);
-    if (rpcError) {
-      alert(rpcError.message);
-      return;
+    if (targetSaleId !== 'auto') {
+      const item = payingGroup.items.find((i) => i.sale.id === targetSaleId);
+      if (!item) {
+        setSavingPay(false);
+        return;
+      }
+      const { error: rpcError } = await supabase.rpc('register_payment', {
+        p_sale_id: item.sale.id,
+        p_amount: amount,
+        p_payment_method: payMethod,
+        p_installment_id: item.installment?.id ?? null,
+        p_notes: payNotes.trim() || null,
+      });
+
+      setSavingPay(false);
+      if (rpcError) {
+        alert(rpcError.message);
+        return;
+      }
+    } else {
+      let remaining = amount;
+      for (const item of payingGroup.items) {
+        if (remaining <= 0) break;
+        const toPay = Math.min(remaining, item.saleBalance);
+        if (toPay <= 0) continue;
+
+        const { error: rpcError } = await supabase.rpc('register_payment', {
+          p_sale_id: item.sale.id,
+          p_amount: toPay,
+          p_payment_method: payMethod,
+          p_installment_id: item.installment?.id ?? null,
+          p_notes: payNotes.trim() || null,
+        });
+
+        if (rpcError) {
+          setSavingPay(false);
+          alert(rpcError.message);
+          await loadData();
+          return;
+        }
+        remaining = Math.round((remaining - toPay) * 100) / 100;
+      }
+      setSavingPay(false);
     }
-    setPayingRow(null);
+
+    setPayingGroup(null);
     await loadData();
   }
 
@@ -226,11 +322,11 @@ export default function CobrosPage() {
           </Link>
         </div>
 
-        {/* Lista de recordatorios */}
+        {/* Lista de recordatorios unificados por cliente */}
         <section className="space-y-2.5">
           <h2 className="text-sm font-semibold text-slate-700 flex items-center gap-1.5">
             <CalendarClock className="w-4 h-4 text-indigo-600" />
-            Recordatorios de cobro ({rows.length})
+            Recordatorios de cobro ({groups.length})
           </h2>
 
           {error && (
@@ -241,7 +337,7 @@ export default function CobrosPage() {
 
           {loading ? (
             <p className="text-sm text-slate-500 py-6 text-center">Cargando cobranzas...</p>
-          ) : rows.length === 0 ? (
+          ) : groups.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center">
               <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
               <p className="text-sm font-medium text-slate-700">¡No tenés cobros pendientes!</p>
@@ -251,56 +347,117 @@ export default function CobrosPage() {
             </div>
           ) : (
             <div className="space-y-2.5">
-              {rows.map((row) => {
-                const saleBalance = Number(row.sale.total_amount) - Number(row.sale.paid_amount);
-                const msg = `Hola ${row.customerName}! Te recuerdo tu cuota de TodoShop por ${formatMoney(
-                  row.pendingAmount
-                )} (vence ${row.dueDate}). Saldo total de la compra: ${formatMoney(saleBalance)}. ¡Gracias!`;
-                const waUrl = buildWhatsappUrl(row.customerPhone, msg);
+              {groups.map((group) => {
+                const firstItem = group.items[0];
+                const isMultiple = group.items.length > 1;
+                const msg = isMultiple
+                  ? `Hola ${group.customerName}! Te recuerdo tu saldo pendiente en TodoShop por un total de ${formatMoney(
+                      group.totalDebt
+                    )} (${group.items.length} compras, próximo vencimiento ${group.earliestDueDate}). ¡Gracias!`
+                  : `Hola ${group.customerName}! Te recuerdo tu cuota de TodoShop por ${formatMoney(
+                      firstItem.nextDueAmount
+                    )} (vence ${firstItem.dueDate}). Saldo total de la compra: ${formatMoney(
+                      firstItem.saleBalance
+                    )}. ¡Gracias!`;
+                const waUrl = buildWhatsappUrl(group.customerPhone, msg);
 
                 return (
                   <div
-                    key={`${row.sale.id}-${row.installment?.id ?? 'sale'}`}
-                    className={`bg-white rounded-xl border p-3.5 shadow-xs ${row.isOverdue
+                    key={group.customerId}
+                    className={`bg-white rounded-xl border p-3.5 shadow-xs ${
+                      group.isOverdue
                         ? 'border-rose-300 bg-rose-50/30'
-                        : row.isThisWeek
+                        : group.isThisWeek
                           ? 'border-amber-300'
                           : 'border-slate-200'
-                      }`}
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-semibold text-slate-900">{row.customerName}</span>
-                          {row.isOverdue && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-slate-900">{group.customerName}</span>
+                          {isMultiple && (
+                            <span className="text-[11px] font-semibold bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full">
+                              {group.items.length} ventas
+                            </span>
+                          )}
+                          {group.isOverdue && (
                             <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full">
                               <AlertCircle className="w-3 h-3" /> Vencido
                             </span>
                           )}
-                          {row.isThisWeek && !row.isOverdue && (
+                          {group.isThisWeek && !group.isOverdue && (
                             <span className="text-[11px] font-semibold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
                               Esta semana
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          {row.installment
-                            ? `Cuota #${row.installment.installment_number} · Vence: ${row.dueDate}`
-                            : `Fiado sin inicial · Fecha: ${row.dueDate}`}
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          Saldo total venta: {formatMoney(saleBalance)} de {formatMoney(row.sale.total_amount)}
-                        </p>
+
+                        {!isMultiple ? (
+                          <>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              {firstItem.installment
+                                ? `Cuota #${firstItem.installment.installment_number} · Vence: ${firstItem.dueDate}`
+                                : `Fiado sin inicial · Fecha: ${firstItem.dueDate}`}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              Saldo total venta: {formatMoney(firstItem.saleBalance)} de{' '}
+                              {formatMoney(firstItem.sale.total_amount)}
+                            </p>
+                          </>
+                        ) : (
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            Próximo vencimiento: {group.earliestDueDate} · Deuda total unificada
+                          </p>
+                        )}
                       </div>
 
-                      <div className="text-right">
-                        <p className="text-base font-bold text-slate-900">{formatMoney(row.pendingAmount)}</p>
+                      <div className="text-right shrink-0">
+                        <p className="text-base font-bold text-slate-900">
+                          {formatMoney(group.totalDebt)}
+                        </p>
+                        {!isMultiple && firstItem.nextDueAmount < firstItem.saleBalance && (
+                          <p className="text-[11px] text-slate-500">
+                            Cuota: {formatMoney(firstItem.nextDueAmount)}
+                          </p>
+                        )}
                       </div>
                     </div>
 
+                    {isMultiple && (
+                      <div className="mt-2.5 rounded-lg bg-slate-50 border border-slate-100 divide-y divide-slate-100">
+                        {group.items.map((item) => (
+                          <div
+                            key={item.sale.id}
+                            className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-slate-700 truncate">
+                                {item.installment
+                                  ? `Cuota #${item.installment.installment_number} · Vence: ${item.dueDate}`
+                                  : `Fiado sin inicial · Fecha: ${item.dueDate}`}
+                                {item.isOverdue && (
+                                  <span className="ml-1.5 text-[10px] font-semibold text-rose-700">
+                                    (Vencido)
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                Saldo venta: {formatMoney(item.saleBalance)} de{' '}
+                                {formatMoney(item.sale.total_amount)}
+                              </p>
+                            </div>
+                            <span className="font-semibold text-slate-800 shrink-0">
+                              {formatMoney(item.saleBalance)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     <div className="mt-3 flex items-center gap-2">
                       <button
-                        onClick={() => openPayModal(row)}
+                        onClick={() => openPayModal(group)}
                         className="flex-1 flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold py-2 px-3 rounded-lg transition cursor-pointer"
                       >
                         <Wallet className="w-3.5 h-3.5" />
@@ -328,30 +485,70 @@ export default function CobrosPage() {
       </div>
 
       {/* Modal de cobro */}
-      {payingRow && (
+      {payingGroup && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 shadow-xl">
             <h3 className="text-base font-bold text-slate-900">
-              Registrar cobro — {payingRow.customerName}
+              Registrar cobro — {payingGroup.customerName}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Saldo total de la venta:{' '}
-              {formatMoney(Number(payingRow.sale.total_amount) - Number(payingRow.sale.paid_amount))}
+              Deuda total pendiente: {formatMoney(payingGroup.totalDebt)}
+              {payingGroup.items.length > 1 ? ` (${payingGroup.items.length} ventas)` : ''}
             </p>
 
             <form onSubmit={handleConfirmPay} className="mt-4 space-y-3">
+              {payingGroup.items.length > 1 && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Aplicar cobro a
+                  </label>
+                  <select
+                    value={targetSaleId}
+                    onChange={(e) => handleTargetSaleChange(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                  >
+                    <option value="auto">
+                      Todas las deudas (más antigua primero · {formatMoney(payingGroup.totalDebt)})
+                    </option>
+                    {payingGroup.items.map((item) => (
+                      <option key={item.sale.id} value={item.sale.id}>
+                        Vence {item.dueDate} — Saldo {formatMoney(item.saleBalance)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">Monto a cobrar ($)</label>
                 <input
                   type="number"
                   step="1"
                   min="1"
-                  max={Number(payingRow.sale.total_amount) - Number(payingRow.sale.paid_amount)}
+                  max={maxPayableAmount}
                   required
                   value={payAmount}
                   onChange={(e) => setPayAmount(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                 />
+                {payingGroup.items.length > 1 && targetSaleId === 'auto' && (
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPayAmount(String(payingGroup.items[0].nextDueAmount))}
+                      className="text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-0.5 rounded-md cursor-pointer"
+                    >
+                      Próx. cuota ({formatMoney(payingGroup.items[0].nextDueAmount)})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPayAmount(String(payingGroup.totalDebt))}
+                      className="text-[11px] font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-md cursor-pointer"
+                    >
+                      Total ({formatMoney(payingGroup.totalDebt)})
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -382,7 +579,7 @@ export default function CobrosPage() {
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setPayingRow(null)}
+                  onClick={() => setPayingGroup(null)}
                   className="flex-1 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   Cancelar

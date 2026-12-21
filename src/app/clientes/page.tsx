@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Plus, Search, User } from 'lucide-react';
+import { ChevronDown, ChevronUp, Pencil, Plus, Search, Trash2, User } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { createClient } from '@/lib/supabase/client';
 import { Customer, formatMoney, Sale } from '@/lib/types';
@@ -14,10 +14,12 @@ export default function ClientesPage() {
   const [loading, setLoading] = useState(true);
 
   const [showModal, setShowModal] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const refreshData = useCallback(async () => {
     const supabase = createClient();
@@ -75,25 +77,81 @@ export default function ClientesPage() {
     );
   }, [customers, search]);
 
-  async function handleCreateCustomer(e: React.FormEvent) {
+  function openNewCustomer() {
+    setEditingCustomer(null);
+    setName('');
+    setPhone('');
+    setNotes('');
+    setShowModal(true);
+  }
+
+  function openEditCustomer(c: Customer) {
+    setEditingCustomer(c);
+    setName(c.name);
+    setPhone(c.phone ?? '');
+    setNotes(c.notes ?? '');
+    setShowModal(true);
+  }
+
+  async function handleSaveCustomer(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
     setSaving(true);
     const supabase = createClient();
-    const { error } = await supabase.from('customers').insert({
+
+    const payload = {
       name: name.trim(),
       phone: phone.trim() || null,
       notes: notes.trim() || null,
-    });
+    };
+
+    const { error } = editingCustomer
+      ? await supabase.from('customers').update(payload).eq('id', editingCustomer.id)
+      : await supabase.from('customers').insert(payload);
+
     setSaving(false);
     if (error) {
       alert(error.message);
       return;
     }
+    setEditingCustomer(null);
     setName('');
     setPhone('');
     setNotes('');
     setShowModal(false);
+    await refreshData();
+  }
+
+  async function handleDeleteCustomer(c: Customer, salesCount: number) {
+    if (salesCount > 0) {
+      alert(
+        `No se puede eliminar a "${c.name}" porque tiene ${salesCount} compra(s) registrada(s).`
+      );
+      return;
+    }
+    if (!confirm(`¿Eliminar al cliente "${c.name}"? Esta acción no se puede deshacer.`)) {
+      return;
+    }
+
+    setDeletingId(c.id);
+    const supabase = createClient();
+    const { error } = await supabase.from('customers').delete().eq('id', c.id);
+    setDeletingId(null);
+
+    if (error) {
+      if (error.code === '23503') {
+        alert(
+          `No se puede eliminar a "${c.name}" porque tiene ventas o reservas asociadas.`
+        );
+      } else {
+        alert(error.message);
+      }
+      return;
+    }
+
+    if (expandedId === c.id) {
+      setExpandedId(null);
+    }
     await refreshData();
   }
 
@@ -112,7 +170,7 @@ export default function ClientesPage() {
             />
           </div>
           <button
-            onClick={() => setShowModal(true)}
+            onClick={openNewCustomer}
             className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-3.5 py-2.5 rounded-xl text-sm cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -138,22 +196,24 @@ export default function ClientesPage() {
 
               return (
                 <div key={c.id} className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-                  <button
-                    onClick={() => setExpandedId(isExpanded ? null : c.id)}
-                    className="w-full p-3.5 flex items-center justify-between text-left cursor-pointer hover:bg-slate-50 transition"
-                  >
-                    <div className="flex items-center gap-3">
+                  <div className="p-3.5 flex items-center justify-between gap-2 hover:bg-slate-50 transition">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedId(isExpanded ? null : c.id)}
+                      className="flex items-center gap-3 text-left flex-1 min-w-0 cursor-pointer"
+                    >
                       <div className="w-9 h-9 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
                         <User className="w-4 h-4" />
                       </div>
-                      <div>
-                        <p className="font-semibold text-slate-900">{c.name}</p>
-                        <p className="text-xs text-slate-500">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 truncate">{c.name}</p>
+                        <p className="text-xs text-slate-500 truncate">
                           {c.phone || 'Sin teléfono'} · {custSales.length} compra(s)
                         </p>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-2">
+                    </button>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
                       {debt > 0 ? (
                         <span className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full">
                           Debe {formatMoney(debt)}
@@ -163,13 +223,42 @@ export default function ClientesPage() {
                           Al día
                         </span>
                       )}
-                      {isExpanded ? (
-                        <ChevronUp className="w-4 h-4 text-slate-400" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4 text-slate-400" />
-                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => openEditCustomer(c)}
+                        title="Editar cliente"
+                        aria-label={`Editar a ${c.name}`}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCustomer(c, custSales.length)}
+                        disabled={deletingId === c.id}
+                        title="Eliminar cliente"
+                        aria-label={`Eliminar a ${c.name}`}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-50 transition cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setExpandedId(isExpanded ? null : c.id)}
+                        aria-label={isExpanded ? 'Contraer detalle' : 'Ver detalle'}
+                        className="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        {isExpanded ? (
+                          <ChevronUp className="w-4 h-4" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
+                      </button>
                     </div>
-                  </button>
+                  </div>
 
                   {isExpanded && (
                     <div className="border-t border-slate-100 bg-slate-50 p-3.5 space-y-2.5">
@@ -217,8 +306,10 @@ export default function ClientesPage() {
       {showModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 shadow-xl">
-            <h3 className="text-base font-bold text-slate-900">Nuevo Cliente</h3>
-            <form onSubmit={handleCreateCustomer} className="mt-4 space-y-3">
+            <h3 className="text-base font-bold text-slate-900">
+              {editingCustomer ? 'Editar Cliente' : 'Nuevo Cliente'}
+            </h3>
+            <form onSubmit={handleSaveCustomer} className="mt-4 space-y-3">
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">Nombre y Apellido *</label>
                 <input
@@ -253,7 +344,10 @@ export default function ClientesPage() {
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowModal(false)}
+                  onClick={() => {
+                    setShowModal(false);
+                    setEditingCustomer(null);
+                  }}
                   className="flex-1 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 cursor-pointer"
                 >
                   Cancelar
@@ -263,7 +357,7 @@ export default function ClientesPage() {
                   disabled={saving}
                   className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
                 >
-                  {saving ? 'Guardando...' : 'Guardar'}
+                  {saving ? 'Guardando...' : editingCustomer ? 'Guardar cambios' : 'Guardar'}
                 </button>
               </div>
             </form>
